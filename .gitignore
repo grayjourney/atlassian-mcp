@@ -1,0 +1,15 @@
+# Local-only docs — kept out of the remote by project decision.
+/docs/
+
+# Local-only ticket tracking write-ups — never committed to the remote.
+/tickets-details/
+
+# Local Jira/Confluence exports (may contain confidential data) — never commit.
+*.xml
+
+# Project-scoped MCP config holds an Atlassian API token — never commit it.
+/.mcp.json
+
+# Editor / tooling state.
+/.idea/
+/.serena/
