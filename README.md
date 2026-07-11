@@ -93,7 +93,10 @@ no hand-editing of config files required.
 | `confluence_add_comment` | add comments |
 
 Page/issue bodies accept **Markdown** on input (converted to Jira ADF / Confluence
-storage XHTML) and are returned as plain text on read. Custom fields, story
+storage XHTML) and are returned as plain text on read. Markdown support is
+rich: headings, paragraphs, **bold**/*italic*/`code`/~~strike~~/links, bullet,
+ordered and task lists (`- [ ]`/`- [x]`), tables, fenced code blocks,
+blockquotes, and horizontal rules all render natively. Custom fields, story
 points, due dates, and assignees can be set by **human name / email** — the
 server resolves them to Jira's internal ids.
 
@@ -306,8 +309,11 @@ Concrete things to try against your Kanban board (`KAN`):
 Notes that match how the tools behave:
 
 - **Descriptions/comments accept Markdown** on input (converted to Jira's ADF) and
-  come back as plain text on read. Markdown fidelity is intentionally basic
-  (paragraphs + bullet lists); inline bold/links render as literal text for now.
+  come back as plain text on read. Rich Markdown renders natively — inline
+  bold/italic/code/strikethrough/links, tables, fenced code, blockquotes,
+  ordered lists, task lists (`- [ ]`/`- [x]`), and horizontal rules. Note:
+  underscores are left literal (only `*` is emphasis) so `snake_case` and
+  `host.docker.internal` survive; nested lists render flat.
 - **Transitions** are by status *name* (`In Progress`, `Done`) or numeric id. Ask
   for a status that doesn't exist and the tool replies with the valid options,
   e.g. `"To Do" (id 11), "In Progress" (id 21), "Done" (id 31)`.
@@ -354,7 +360,7 @@ Still not implemented (PRs welcome):
   OAuth/PAT bearer auth, so it can't work under the basic-auth model; it's gated
   behind the OAuth item above.
 - Confluence Cloud v2 content API and the broader Confluence tool set
-- Higher-fidelity Markdown (inline bold/italic/links, tables, code blocks)
+- Nested lists, images, and underscore-emphasis in the Markdown converter
 - Field-map caching, and pagination for large reports/searches
 
 ## Development

@@ -1,32 +1,42 @@
 package content
 
-import "strings"
+import (
+	"fmt"
+	"strings"
+)
 
 // MarkdownToADF converts Markdown into an Atlassian Document Format doc node
 // (as map[string]any, ready to embed in a Jira request body).
 func MarkdownToADF(md string) map[string]any {
 	var nodes []any
-	for _, b := range parseBlocks(md) {
+	for i, b := range parseBlocks(md) {
 		switch b.kind {
 		case kindHeading:
-			if n := textNode(b.text); n != nil {
+			if inl := inlineNodes(b.text); len(inl) > 0 {
 				nodes = append(nodes, map[string]any{
 					"type":    "heading",
 					"attrs":   map[string]any{"level": b.level},
-					"content": []any{n},
+					"content": inl,
 				})
 			}
 		case kindParagraph:
 			nodes = append(nodes, paragraph(b.text))
 		case kindBullet:
-			var items []any
-			for _, it := range b.items {
-				items = append(items, map[string]any{
-					"type":    "listItem",
-					"content": []any{paragraph(it)},
-				})
-			}
-			nodes = append(nodes, map[string]any{"type": "bulletList", "content": items})
+			nodes = append(nodes, listNode("bulletList", b.items))
+		case kindOrdered:
+			nodes = append(nodes, listNode("orderedList", b.items))
+		case kindTask:
+			nodes = append(nodes, taskListNode(i, b.items, b.checked))
+		case kindCode:
+			nodes = append(nodes, codeBlockNode(b.lang, b.code))
+		case kindQuote:
+			nodes = append(nodes, map[string]any{
+				"type": "blockquote", "content": []any{paragraph(b.text)},
+			})
+		case kindTable:
+			nodes = append(nodes, tableNode(b.rows))
+		case kindRule:
+			nodes = append(nodes, map[string]any{"type": "rule"})
 		}
 	}
 	if nodes == nil {
@@ -38,19 +48,135 @@ func MarkdownToADF(md string) map[string]any {
 
 // paragraph builds a paragraph node; empty text yields an empty (but valid) one.
 func paragraph(text string) map[string]any {
-	if n := textNode(text); n != nil {
-		return map[string]any{"type": "paragraph", "content": []any{n}}
+	if inl := inlineNodes(text); len(inl) > 0 {
+		return map[string]any{"type": "paragraph", "content": inl}
 	}
 	return map[string]any{"type": "paragraph"}
 }
 
-// textNode returns an ADF text node, or nil for empty text (ADF forbids empty
-// text nodes).
-func textNode(text string) map[string]any {
-	if text == "" {
-		return nil
+// inlineNodes converts inline Markdown into a slice of ADF text nodes with marks.
+func inlineNodes(text string) []any {
+	var nodes []any
+	for _, sg := range parseInline(text) {
+		if sg.text == "" {
+			continue
+		}
+		node := map[string]any{"type": "text", "text": sg.text}
+		if marks := segMarks(sg); len(marks) > 0 {
+			node["marks"] = marks
+		}
+		nodes = append(nodes, node)
 	}
-	return map[string]any{"type": "text", "text": text}
+	return nodes
+}
+
+func segMarks(sg inlineSeg) []any {
+	var marks []any
+	if sg.code {
+		// ADF's code mark is mutually exclusive with strong/em/strike (only a
+		// link may accompany it); combining them is rejected as INVALID_INPUT.
+		marks = append(marks, map[string]any{"type": "code"})
+		if sg.href != "" {
+			marks = append(marks, linkMark(sg.href))
+		}
+		return marks
+	}
+	if sg.bold {
+		marks = append(marks, map[string]any{"type": "strong"})
+	}
+	if sg.italic {
+		marks = append(marks, map[string]any{"type": "em"})
+	}
+	if sg.strike {
+		marks = append(marks, map[string]any{"type": "strike"})
+	}
+	if sg.href != "" {
+		marks = append(marks, linkMark(sg.href))
+	}
+	return marks
+}
+
+func linkMark(href string) map[string]any {
+	return map[string]any{"type": "link", "attrs": map[string]any{"href": href}}
+}
+
+// listNode builds a bulletList or orderedList node from item texts.
+func listNode(kind string, items []string) map[string]any {
+	var lis []any
+	for _, it := range items {
+		lis = append(lis, map[string]any{
+			"type": "listItem", "content": []any{paragraph(it)},
+		})
+	}
+	return map[string]any{"type": kind, "content": lis}
+}
+
+// taskListNode builds an ADF taskList. localIds are derived from the block and
+// item indices so output is deterministic.
+func taskListNode(blockIdx int, items []string, checked []bool) map[string]any {
+	var tis []any
+	for j, it := range items {
+		state := "TODO"
+		if j < len(checked) && checked[j] {
+			state = "DONE"
+		}
+		content := inlineNodes(it)
+		if content == nil {
+			content = []any{}
+		}
+		tis = append(tis, map[string]any{
+			"type": "taskItem",
+			"attrs": map[string]any{
+				"localId": fmt.Sprintf("task-%d-%d", blockIdx, j),
+				"state":   state,
+			},
+			"content": content,
+		})
+	}
+	return map[string]any{
+		"type":    "taskList",
+		"attrs":   map[string]any{"localId": fmt.Sprintf("tasklist-%d", blockIdx)},
+		"content": tis,
+	}
+}
+
+// codeBlockNode builds a codeBlock; language is omitted when unknown and the
+// text child is omitted when the body is empty (both valid ADF).
+func codeBlockNode(lang, code string) map[string]any {
+	attrs := map[string]any{}
+	if lang != "" {
+		attrs["language"] = lang
+	}
+	n := map[string]any{"type": "codeBlock", "attrs": attrs}
+	if code != "" {
+		n["content"] = []any{map[string]any{"type": "text", "text": code}}
+	}
+	return n
+}
+
+// tableNode builds an ADF table; the first row is rendered as header cells.
+func tableNode(rows [][]string) map[string]any {
+	var trows []any
+	for r, cells := range rows {
+		cellType := "tableCell"
+		if r == 0 {
+			cellType = "tableHeader"
+		}
+		var tcells []any
+		for _, c := range cells {
+			tcells = append(tcells, map[string]any{
+				"type":    cellType,
+				"attrs":   map[string]any{},
+				"content": []any{paragraph(c)},
+			})
+		}
+		trows = append(trows, map[string]any{"type": "tableRow", "content": tcells})
+	}
+	return map[string]any{
+		"type":    "table",
+		"attrs":   map[string]any{"isNumberColumnEnabled": false, "layout": "default"},
+		"content": trows,
+	}
 }
 
 // ADFToText renders an ADF doc (map[string]any) down to plain text, with block
