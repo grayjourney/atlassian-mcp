@@ -320,7 +320,38 @@ func (p *cloudProvider) ListPRFiles(ctx context.Context, repo RepoRef, id int) (
 }
 
 func (p *cloudProvider) ListPRComments(ctx context.Context, repo RepoRef, id int) ([]PRComment, error) {
-	return nil, fmt.Errorf("not implemented")
+	var out []PRComment
+	err := followPaged(ctx, p.rc, p.prPath(repo, id)+"/comments", nil, 0, func(raw json.RawMessage) (int, error) {
+		var page []struct {
+			ID      int    `json:"id"`
+			User    struct{ DisplayName string `json:"display_name"` } `json:"user"`
+			Content struct{ Raw string } `json:"content"`
+			Created string `json:"created_on"`
+			Inline  *struct {
+				Path string `json:"path"`
+				To   *int   `json:"to"`
+				From *int   `json:"from"`
+			} `json:"inline"`
+		}
+		if err := json.Unmarshal(raw, &page); err != nil {
+			return 0, err
+		}
+		for _, c := range page {
+			cm := PRComment{ID: c.ID, Author: c.User.DisplayName, Body: c.Content.Raw, CreatedOn: c.Created}
+			if c.Inline != nil {
+				anchor := &InlineAnchor{Path: c.Inline.Path}
+				if c.Inline.To != nil {
+					anchor.Line, anchor.Side = *c.Inline.To, "to"
+				} else if c.Inline.From != nil {
+					anchor.Line, anchor.Side = *c.Inline.From, "from"
+				}
+				cm.Inline = anchor
+			}
+			out = append(out, cm)
+		}
+		return len(page), nil
+	})
+	return out, err
 }
 
 func (p *cloudProvider) ListBranches(ctx context.Context, repo RepoRef, filter string, limit int) ([]Branch, error) {

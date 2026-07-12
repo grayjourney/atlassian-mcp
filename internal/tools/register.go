@@ -298,4 +298,9 @@ func (s *Server) Register(srv *mcp.Server) {
 		Description: "List files changed in a Bitbucket PR with added/removed line counts.",
 		Annotations: readOnly,
 	}, s.bitbucketListPRFiles)
+	mcp.AddTool(srv, &mcp.Tool{
+		Name:        "bitbucket_list_pr_comments",
+		Description: "List general and inline comments on a Bitbucket PR.",
+		Annotations: readOnly,
+	}, s.bitbucketListPRComments)
 }

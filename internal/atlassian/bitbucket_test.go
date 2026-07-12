@@ -118,3 +118,25 @@ func TestCloudGetPRDiff(t *testing.T) {
 		t.Errorf("diff = %q", diff)
 	}
 }
+
+func TestCloudListPRComments(t *testing.T) {
+	cap := &capture{}
+	resp := `{"values":[
+		{"id":1,"user":{"display_name":"Bob"},"content":{"raw":"nit"},"created_on":"t","inline":{"path":"a.go","to":12}},
+		{"id":2,"user":{"display_name":"Al"},"content":{"raw":"lgtm"},"created_on":"t"}],"next":""}`
+	srv := newServer(t, 200, resp, cap)
+	p := &cloudProvider{rc: newRESTClient(srv.URL, "u", "t", srv.Client())}
+	cs, err := p.ListPRComments(context.Background(), RepoRef{"ws", "repo"}, 7)
+	if err != nil {
+		t.Fatalf("ListPRComments: %v", err)
+	}
+	if cap.path != "/repositories/ws/repo/pullrequests/7/comments" {
+		t.Errorf("path = %q", cap.path)
+	}
+	if len(cs) != 2 || cs[0].Body != "nit" || cs[0].Inline == nil || cs[0].Inline.Path != "a.go" || cs[0].Inline.Line != 12 {
+		t.Errorf("comments = %+v", cs)
+	}
+	if cs[1].Inline != nil {
+		t.Errorf("second comment should be general")
+	}
+}
