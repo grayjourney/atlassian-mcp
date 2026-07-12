@@ -566,8 +566,9 @@ func TestDCAddPRComment(t *testing.T) {
 	if anchor["path"] != "a.go" || anchor["line"].(float64) != 12 || anchor["fileType"] != "TO" {
 		t.Errorf("anchor = %v", anchor)
 	}
-	if c.ID != 9 || c.Author != "Me" || c.Body != "nit" || c.CreatedOn != "1600000000000" {
-		t.Errorf("comment = %+v", c)
+	wantCreated := time.UnixMilli(1600000000000).UTC().Format(time.RFC3339)
+	if c.ID != 9 || c.Author != "Me" || c.Body != "nit" || c.CreatedOn != wantCreated {
+		t.Errorf("comment = %+v, want CreatedOn = %q", c, wantCreated)
 	}
 	if c.Inline == nil || c.Inline.Path != "a.go" {
 		t.Errorf("inline = %+v", c.Inline)

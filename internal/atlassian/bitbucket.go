@@ -872,7 +872,7 @@ func (p *dcProvider) AddPRComment(ctx context.Context, repo RepoRef, id int, c N
 		ID:        raw.ID,
 		Author:    raw.Author.DisplayName,
 		Body:      raw.Text,
-		CreatedOn: strconv.FormatInt(raw.CreatedDate, 10),
+		CreatedOn: dcMillisToRFC3339(raw.CreatedDate),
 	}
 	if c.Inline != nil {
 		out.Inline = c.Inline
