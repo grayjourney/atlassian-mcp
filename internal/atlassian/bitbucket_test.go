@@ -55,3 +55,19 @@ func TestCloudGetPullRequest(t *testing.T) {
 		t.Errorf("url empty")
 	}
 }
+
+func TestCloudGetPRDiff(t *testing.T) {
+	cap := &capture{}
+	srv := newServer(t, 200, "diff --git a/x b/x\n+added\n", cap)
+	p := &cloudProvider{rc: newRESTClient(srv.URL, "u", "t", srv.Client())}
+	diff, err := p.GetPRDiff(context.Background(), RepoRef{"ws", "repo"}, 7)
+	if err != nil {
+		t.Fatalf("GetPRDiff: %v", err)
+	}
+	if cap.path != "/repositories/ws/repo/pullrequests/7/diff" {
+		t.Errorf("path = %q", cap.path)
+	}
+	if diff != "diff --git a/x b/x\n+added\n" {
+		t.Errorf("diff = %q", diff)
+	}
+}

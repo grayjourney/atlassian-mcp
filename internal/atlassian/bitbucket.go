@@ -274,7 +274,11 @@ func (p *cloudProvider) ListPullRequests(ctx context.Context, repo RepoRef, opts
 }
 
 func (p *cloudProvider) GetPRDiff(ctx context.Context, repo RepoRef, id int) (string, error) {
-	return "", fmt.Errorf("not implemented")
+	body, _, err := p.rc.getRaw(ctx, http.MethodGet, p.prPath(repo, id)+"/diff", nil)
+	if err != nil {
+		return "", err
+	}
+	return string(body), nil
 }
 
 func (p *cloudProvider) ListPRFiles(ctx context.Context, repo RepoRef, id int) ([]FileChange, error) {

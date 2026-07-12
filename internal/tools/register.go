@@ -288,4 +288,9 @@ func (s *Server) Register(srv *mcp.Server) {
 		Description: "Get a Bitbucket pull request's metadata: title, description, state, source/target branch, author, reviewers and approvals.",
 		Annotations: readOnly,
 	}, s.bitbucketGetPullRequest)
+	mcp.AddTool(srv, &mcp.Tool{
+		Name:        "bitbucket_get_pr_diff",
+		Description: "Get the full unified diff for a Bitbucket pull request.",
+		Annotations: readOnly,
+	}, s.bitbucketGetPRDiff)
 }

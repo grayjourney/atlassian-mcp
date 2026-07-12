@@ -45,3 +45,19 @@ func (s *Server) bitbucketGetPullRequest(ctx context.Context, _ *mcp.CallToolReq
 	}
 	return textResult(pr)
 }
+
+func (s *Server) bitbucketGetPRDiff(ctx context.Context, _ *mcp.CallToolRequest, in bitbucketGetPRInput) (*mcp.CallToolResult, any, error) {
+	bb, cfg, err := s.bitbucket()
+	if err != nil {
+		return nil, nil, err
+	}
+	ref, err := repoRef(cfg, in.Workspace, in.RepoSlug)
+	if err != nil {
+		return nil, nil, err
+	}
+	diff, err := bb.GetPRDiff(ctx, ref, in.PullRequestID)
+	if err != nil {
+		return nil, nil, err
+	}
+	return &mcp.CallToolResult{Content: []mcp.Content{&mcp.TextContent{Text: diff}}}, nil, nil
+}
