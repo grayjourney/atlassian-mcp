@@ -411,7 +411,23 @@ func (p *cloudProvider) ListBranches(ctx context.Context, repo RepoRef, filter s
 }
 
 func (p *cloudProvider) GetCommit(ctx context.Context, repo RepoRef, sha string) (*Commit, error) {
-	return nil, fmt.Errorf("not implemented")
+	var raw struct {
+		Hash    string `json:"hash"`
+		Message string `json:"message"`
+		Date    string `json:"date"`
+		Author  struct {
+			Raw  string `json:"raw"`
+			User struct{ DisplayName string `json:"display_name"` } `json:"user"`
+		} `json:"author"`
+	}
+	if err := p.rc.do(ctx, http.MethodGet, fmt.Sprintf("/repositories/%s/%s/commit/%s", repo.Namespace, repo.RepoSlug, sha), nil, nil, &raw); err != nil {
+		return nil, err
+	}
+	author := raw.Author.Raw
+	if author == "" {
+		author = raw.Author.User.DisplayName
+	}
+	return &Commit{SHA: raw.Hash, Author: author, Message: raw.Message, Date: raw.Date}, nil
 }
 
 func (p *cloudProvider) GetFile(ctx context.Context, repo RepoRef, path, ref string) (string, error) {

@@ -178,3 +178,20 @@ func TestCloudListBranches(t *testing.T) {
 		t.Errorf("branches = %+v", bs)
 	}
 }
+
+func TestCloudGetCommit(t *testing.T) {
+	cap := &capture{}
+	resp := `{"hash":"abc123","message":"fix bug","date":"2026-07-01","author":{"raw":"Al <al@x>"}}`
+	srv := newServer(t, 200, resp, cap)
+	p := &cloudProvider{rc: newRESTClient(srv.URL, "u", "t", srv.Client())}
+	c, err := p.GetCommit(context.Background(), RepoRef{"ws", "repo"}, "abc123")
+	if err != nil {
+		t.Fatalf("GetCommit: %v", err)
+	}
+	if cap.path != "/repositories/ws/repo/commit/abc123" {
+		t.Errorf("path = %q", cap.path)
+	}
+	if c.SHA != "abc123" || c.Message != "fix bug" || c.Author != "Al <al@x>" {
+		t.Errorf("commit = %+v", c)
+	}
+}

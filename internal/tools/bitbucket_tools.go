@@ -148,3 +148,25 @@ func (s *Server) bitbucketListBranches(ctx context.Context, _ *mcp.CallToolReque
 	}
 	return textResult(branches)
 }
+
+type bitbucketGetCommitInput struct {
+	Workspace string `json:"workspace,omitempty" jsonschema:"Bitbucket workspace; defaults to configured workspace"`
+	RepoSlug  string `json:"repo_slug" jsonschema:"repository slug"`
+	Sha       string `json:"sha" jsonschema:"commit SHA hash"`
+}
+
+func (s *Server) bitbucketGetCommit(ctx context.Context, _ *mcp.CallToolRequest, in bitbucketGetCommitInput) (*mcp.CallToolResult, any, error) {
+	bb, cfg, err := s.bitbucket()
+	if err != nil {
+		return nil, nil, err
+	}
+	ref, err := repoRef(cfg, in.Workspace, in.RepoSlug)
+	if err != nil {
+		return nil, nil, err
+	}
+	commit, err := bb.GetCommit(ctx, ref, in.Sha)
+	if err != nil {
+		return nil, nil, err
+	}
+	return textResult(commit)
+}

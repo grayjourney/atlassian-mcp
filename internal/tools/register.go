@@ -313,4 +313,9 @@ func (s *Server) Register(srv *mcp.Server) {
 		Description: "List Bitbucket repository branches with optional name filter and limit.",
 		Annotations: readOnly,
 	}, s.bitbucketListBranches)
+	mcp.AddTool(srv, &mcp.Tool{
+		Name:        "bitbucket_get_commit",
+		Description: "Get a Bitbucket commit's metadata: author, message, date, and SHA.",
+		Annotations: readOnly,
+	}, s.bitbucketGetCommit)
 }
