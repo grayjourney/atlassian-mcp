@@ -679,11 +679,87 @@ func (p *dcProvider) GetPRDiff(ctx context.Context, repo RepoRef, id int) (strin
 }
 
 func (p *dcProvider) ListPRFiles(ctx context.Context, repo RepoRef, id int) ([]FileChange, error) {
-	return nil, fmt.Errorf("not implemented")
+	var out []FileChange
+	err := followDCPaged(ctx, p.rc, p.prPath(repo, id)+"/changes", nil, 0, func(raw json.RawMessage) (int, error) {
+		var page []struct {
+			Path struct {
+				ToString string `json:"toString"`
+			} `json:"path"`
+			Type string `json:"type"`
+		}
+		if err := json.Unmarshal(raw, &page); err != nil {
+			return 0, err
+		}
+		for _, f := range page {
+			status := ""
+			switch f.Type {
+			case "ADD":
+				status = "added"
+			case "MODIFY":
+				status = "modified"
+			case "DELETE":
+				status = "removed"
+			case "MOVE", "COPY", "RENAME":
+				status = "renamed"
+			default:
+				status = strings.ToLower(f.Type)
+			}
+			// DC's changes endpoint does not report per-file line counts (unlike
+			// Cloud's diffstat), so LinesAdded/LinesRemoved are always 0 here.
+			out = append(out, FileChange{Path: f.Path.ToString, Status: status})
+		}
+		return len(page), nil
+	})
+	return out, err
 }
 
 func (p *dcProvider) ListPRComments(ctx context.Context, repo RepoRef, id int) ([]PRComment, error) {
-	return nil, fmt.Errorf("not implemented")
+	var out []PRComment
+	err := followDCPaged(ctx, p.rc, p.prPath(repo, id)+"/activities", nil, 0, func(raw json.RawMessage) (int, error) {
+		var page []struct {
+			Action  string `json:"action"`
+			Comment *struct {
+				ID     int    `json:"id"`
+				Text   string `json:"text"`
+				Author struct {
+					DisplayName string `json:"displayName"`
+				} `json:"author"`
+				CreatedDate int64 `json:"createdDate"`
+			} `json:"comment"`
+			CommentAnchor *struct {
+				Path     string `json:"path"`
+				Line     int    `json:"line"`
+				FileType string `json:"fileType"`
+			} `json:"commentAnchor"`
+		}
+		if err := json.Unmarshal(raw, &page); err != nil {
+			return 0, err
+		}
+		for _, a := range page {
+			if a.Action != "COMMENTED" || a.Comment == nil {
+				continue
+			}
+			cm := PRComment{
+				ID:        a.Comment.ID,
+				Author:    a.Comment.Author.DisplayName,
+				Body:      a.Comment.Text,
+				CreatedOn: strconv.FormatInt(a.Comment.CreatedDate, 10),
+			}
+			if a.CommentAnchor != nil {
+				side := ""
+				switch a.CommentAnchor.FileType {
+				case "TO":
+					side = "to"
+				case "FROM":
+					side = "from"
+				}
+				cm.Inline = &InlineAnchor{Path: a.CommentAnchor.Path, Line: a.CommentAnchor.Line, Side: side}
+			}
+			out = append(out, cm)
+		}
+		return len(page), nil
+	})
+	return out, err
 }
 
 func (p *dcProvider) ListBranches(ctx context.Context, repo RepoRef, filter string, limit int) ([]Branch, error) {

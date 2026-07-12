@@ -458,6 +458,63 @@ func TestDCListPullRequests(t *testing.T) {
 	}
 }
 
+func TestDCListPRFiles(t *testing.T) {
+	cap := &capture{}
+	resp := `{"values":[{"path":{"toString":"src/a.go"},"type":"MODIFY"}],"isLastPage":true}`
+	srv := newServer(t, 200, resp, cap)
+	p := &dcProvider{rc: newBearerRESTClient(srv.URL, "pat", srv.Client())}
+	files, err := p.ListPRFiles(context.Background(), RepoRef{"PROJ", "repo"}, 1251)
+	if err != nil {
+		t.Fatalf("ListPRFiles: %v", err)
+	}
+	if cap.path != "/rest/api/1.0/projects/PROJ/repos/repo/pull-requests/1251/changes" {
+		t.Errorf("path = %q", cap.path)
+	}
+	wantBearerAuth(t, cap.auth, "pat")
+	if len(files) != 1 || files[0].Path != "src/a.go" || files[0].Status != "modified" {
+		t.Errorf("files = %+v", files)
+	}
+	if files[0].LinesAdded != 0 || files[0].LinesRemoved != 0 {
+		t.Errorf("expected zero line counts for DC, got %+v", files[0])
+	}
+}
+
+func TestDCListPRComments(t *testing.T) {
+	cap := &capture{}
+	resp := `{"values":[
+		{"action":"COMMENTED","comment":{"id":101,"text":"nit","author":{"displayName":"Bob"},"createdDate":1600000000000},"commentAnchor":{"path":"src/a.go","line":12,"fileType":"TO"}},
+		{"action":"APPROVED"},
+		{"action":"COMMENTED","comment":{"id":102,"text":"general comment","author":{"displayName":"Alice"},"createdDate":1600000001000}}
+	],"isLastPage":true}`
+	srv := newServer(t, 200, resp, cap)
+	p := &dcProvider{rc: newBearerRESTClient(srv.URL, "pat", srv.Client())}
+	comments, err := p.ListPRComments(context.Background(), RepoRef{"PROJ", "repo"}, 1251)
+	if err != nil {
+		t.Fatalf("ListPRComments: %v", err)
+	}
+	if cap.path != "/rest/api/1.0/projects/PROJ/repos/repo/pull-requests/1251/activities" {
+		t.Errorf("path = %q", cap.path)
+	}
+	wantBearerAuth(t, cap.auth, "pat")
+	if len(comments) != 2 {
+		t.Fatalf("expected 2 comments (APPROVED skipped), got %d: %+v", len(comments), comments)
+	}
+	c0 := comments[0]
+	if c0.ID != 101 || c0.Author != "Bob" || c0.Body != "nit" || c0.CreatedOn != "1600000000000" {
+		t.Errorf("comment0 = %+v", c0)
+	}
+	if c0.Inline == nil || c0.Inline.Path != "src/a.go" || c0.Inline.Line != 12 || c0.Inline.Side != "to" {
+		t.Errorf("comment0.Inline = %+v", c0.Inline)
+	}
+	c1 := comments[1]
+	if c1.ID != 102 || c1.Author != "Alice" || c1.Body != "general comment" || c1.CreatedOn != "1600000001000" {
+		t.Errorf("comment1 = %+v", c1)
+	}
+	if c1.Inline != nil {
+		t.Errorf("comment1.Inline should be nil, got %+v", c1.Inline)
+	}
+}
+
 func TestCloudCreateBranch(t *testing.T) {
 	cap := &capture{}
 	srv := newServer(t, 201, `{"name":"feature/new","target":{"hash":"def456"}}`, cap)
