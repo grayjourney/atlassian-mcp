@@ -193,3 +193,32 @@ func (s *Server) bitbucketGetFile(ctx context.Context, _ *mcp.CallToolRequest, i
 	}
 	return &mcp.CallToolResult{Content: []mcp.Content{&mcp.TextContent{Text: content}}}, nil, nil
 }
+
+type bitbucketAddCommentInput struct {
+	Workspace     string `json:"workspace,omitempty" jsonschema:"workspace; defaults to configured"`
+	RepoSlug      string `json:"repo_slug" jsonschema:"repository slug"`
+	PullRequestID int    `json:"pull_request_id" jsonschema:"the PR number"`
+	Body          string `json:"body" jsonschema:"comment text (Markdown)"`
+	Path          string `json:"path,omitempty" jsonschema:"file path for an inline comment"`
+	Line          int    `json:"line,omitempty" jsonschema:"line number (in the new file) for an inline comment"`
+}
+
+func (s *Server) bitbucketAddPRComment(ctx context.Context, _ *mcp.CallToolRequest, in bitbucketAddCommentInput) (*mcp.CallToolResult, any, error) {
+	bb, cfg, err := s.bitbucket()
+	if err != nil {
+		return nil, nil, err
+	}
+	ref, err := repoRef(cfg, in.Workspace, in.RepoSlug)
+	if err != nil {
+		return nil, nil, err
+	}
+	newComment := atlassian.NewComment{Body: in.Body}
+	if in.Path != "" && in.Line > 0 {
+		newComment.Inline = &atlassian.InlineAnchor{Path: in.Path, Line: in.Line}
+	}
+	comment, err := bb.AddPRComment(ctx, ref, in.PullRequestID, newComment)
+	if err != nil {
+		return nil, nil, err
+	}
+	return textResult(comment)
+}

@@ -442,7 +442,24 @@ func (p *cloudProvider) GetFile(ctx context.Context, repo RepoRef, path, ref str
 }
 
 func (p *cloudProvider) AddPRComment(ctx context.Context, repo RepoRef, id int, c NewComment) (*PRComment, error) {
-	return nil, fmt.Errorf("not implemented")
+	body := map[string]any{"content": map[string]any{"raw": c.Body}}
+	if c.Inline != nil {
+		body["inline"] = map[string]any{"path": c.Inline.Path, "to": c.Inline.Line}
+	}
+	var raw struct {
+		ID      int    `json:"id"`
+		User    struct{ DisplayName string `json:"display_name"` } `json:"user"`
+		Content struct{ Raw string } `json:"content"`
+		Created string `json:"created_on"`
+	}
+	if err := p.rc.do(ctx, http.MethodPost, p.prPath(repo, id)+"/comments", nil, body, &raw); err != nil {
+		return nil, err
+	}
+	out := &PRComment{ID: raw.ID, Author: raw.User.DisplayName, Body: raw.Content.Raw, CreatedOn: raw.Created}
+	if c.Inline != nil {
+		out.Inline = c.Inline
+	}
+	return out, nil
 }
 
 func (p *cloudProvider) ApprovePR(ctx context.Context, repo RepoRef, id int) error {

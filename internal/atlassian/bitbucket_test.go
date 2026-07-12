@@ -211,3 +211,39 @@ func TestCloudGetFile(t *testing.T) {
 		t.Errorf("content = %q", content)
 	}
 }
+
+func TestCloudAddPRCommentInline(t *testing.T) {
+	cap := &capture{}
+	srv := newServer(t, 201, `{"id":9,"user":{"display_name":"Me"},"content":{"raw":"nit"}}`, cap)
+	p := &cloudProvider{rc: newRESTClient(srv.URL, "u", "t", srv.Client())}
+	c, err := p.AddPRComment(context.Background(), RepoRef{"ws", "repo"}, 7, NewComment{Body: "nit", Inline: &InlineAnchor{Path: "a.go", Line: 12}})
+	if err != nil {
+		t.Fatalf("AddPRComment: %v", err)
+	}
+	if cap.method != http.MethodPost || cap.path != "/repositories/ws/repo/pullrequests/7/comments" {
+		t.Errorf("got %s %s", cap.method, cap.path)
+	}
+	content := cap.body["content"].(map[string]any)
+	if content["raw"] != "nit" {
+		t.Errorf("content.raw = %v", content["raw"])
+	}
+	inline := cap.body["inline"].(map[string]any)
+	if inline["path"] != "a.go" || inline["to"].(float64) != 12 {
+		t.Errorf("inline = %v", inline)
+	}
+	if c.ID != 9 {
+		t.Errorf("id = %d", c.ID)
+	}
+}
+
+func TestCloudAddPRCommentGeneralOmitsInline(t *testing.T) {
+	cap := &capture{}
+	srv := newServer(t, 201, `{"id":1,"content":{"raw":"lgtm"}}`, cap)
+	p := &cloudProvider{rc: newRESTClient(srv.URL, "u", "t", srv.Client())}
+	if _, err := p.AddPRComment(context.Background(), RepoRef{"ws", "repo"}, 7, NewComment{Body: "lgtm"}); err != nil {
+		t.Fatalf("AddPRComment: %v", err)
+	}
+	if _, ok := cap.body["inline"]; ok {
+		t.Errorf("inline should be omitted for general comment")
+	}
+}

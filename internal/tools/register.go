@@ -323,4 +323,9 @@ func (s *Server) Register(srv *mcp.Server) {
 		Description: "Get the raw content of a file in a Bitbucket repository by path and ref (branch or commit).",
 		Annotations: readOnly,
 	}, s.bitbucketGetFile)
+	mcp.AddTool(srv, &mcp.Tool{
+		Name:        "bitbucket_add_pr_comment",
+		Description: "Add a general or inline comment to a Bitbucket pull request. Body accepts Markdown.",
+		Annotations: write,
+	}, s.bitbucketAddPRComment)
 }
