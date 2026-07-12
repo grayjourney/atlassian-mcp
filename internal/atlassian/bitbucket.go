@@ -475,7 +475,21 @@ func (p *cloudProvider) DeclinePR(ctx context.Context, repo RepoRef, id int) err
 }
 
 func (p *cloudProvider) MergePR(ctx context.Context, repo RepoRef, id int, opts MergeOptions) (*PullRequest, error) {
-	return nil, fmt.Errorf("not implemented")
+	body := map[string]any{}
+	if opts.Strategy != "" {
+		body["merge_strategy"] = opts.Strategy
+	}
+	if opts.Message != "" {
+		body["message"] = opts.Message
+	}
+	if opts.CloseSourceBranch {
+		body["close_source_branch"] = true
+	}
+	var raw cloudPR
+	if err := p.rc.do(ctx, http.MethodPost, p.prPath(repo, id)+"/merge", nil, body, &raw); err != nil {
+		return nil, err
+	}
+	return raw.toPullRequest(), nil
 }
 
 func (p *cloudProvider) CreatePR(ctx context.Context, repo RepoRef, in NewPullRequest) (*PullRequest, error) {

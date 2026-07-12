@@ -343,4 +343,9 @@ func (s *Server) Register(srv *mcp.Server) {
 		Description: "Decline a Bitbucket pull request.",
 		Annotations: destructive,
 	}, s.bitbucketDeclinePR)
+	mcp.AddTool(srv, &mcp.Tool{
+		Name:        "bitbucket_merge_pr",
+		Description: "Merge a Bitbucket pull request with optional strategy (squash/merge_commit/fast_forward) and auto-delete the source branch.",
+		Annotations: destructive,
+	}, s.bitbucketMergePR)
 }

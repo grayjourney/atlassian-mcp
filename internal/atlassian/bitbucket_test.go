@@ -277,3 +277,22 @@ func TestCloudDeclinePR(t *testing.T) {
 		t.Errorf("got %s %s", cap.method, cap.path)
 	}
 }
+
+func TestCloudMergePR(t *testing.T) {
+	cap := &capture{}
+	srv := newServer(t, 200, `{"id":7,"state":"MERGED","title":"x","source":{"branch":{"name":"f"}},"destination":{"branch":{"name":"develop"}},"author":{"display_name":"Al"}}`, cap)
+	p := &cloudProvider{rc: newRESTClient(srv.URL, "u", "t", srv.Client())}
+	pr, err := p.MergePR(context.Background(), RepoRef{"ws", "repo"}, 7, MergeOptions{Strategy: "squash", CloseSourceBranch: true})
+	if err != nil {
+		t.Fatalf("MergePR: %v", err)
+	}
+	if cap.method != http.MethodPost || cap.path != "/repositories/ws/repo/pullrequests/7/merge" {
+		t.Errorf("got %s %s", cap.method, cap.path)
+	}
+	if cap.body["merge_strategy"] != "squash" || cap.body["close_source_branch"] != true {
+		t.Errorf("body = %v", cap.body)
+	}
+	if pr.State != "MERGED" {
+		t.Errorf("state = %q", pr.State)
+	}
+}

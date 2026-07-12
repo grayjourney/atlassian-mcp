@@ -267,3 +267,32 @@ func (s *Server) bitbucketDeclinePR(ctx context.Context, _ *mcp.CallToolRequest,
 	}
 	return textResult(map[string]any{"status": "declined", "pull_request_id": in.PullRequestID})
 }
+
+type bitbucketMergeInput struct {
+	Workspace         string `json:"workspace,omitempty" jsonschema:"workspace; defaults to configured"`
+	RepoSlug          string `json:"repo_slug" jsonschema:"repository slug"`
+	PullRequestID     int    `json:"pull_request_id" jsonschema:"the PR number"`
+	Strategy          string `json:"strategy,omitempty" jsonschema:"merge_commit | squash | fast_forward"`
+	Message           string `json:"message,omitempty" jsonschema:"custom merge commit message"`
+	CloseSourceBranch bool   `json:"close_source_branch,omitempty" jsonschema:"delete the source branch after merge"`
+}
+
+func (s *Server) bitbucketMergePR(ctx context.Context, _ *mcp.CallToolRequest, in bitbucketMergeInput) (*mcp.CallToolResult, any, error) {
+	bb, cfg, err := s.bitbucket()
+	if err != nil {
+		return nil, nil, err
+	}
+	ref, err := repoRef(cfg, in.Workspace, in.RepoSlug)
+	if err != nil {
+		return nil, nil, err
+	}
+	pr, err := bb.MergePR(ctx, ref, in.PullRequestID, atlassian.MergeOptions{
+		Strategy:          in.Strategy,
+		Message:           in.Message,
+		CloseSourceBranch: in.CloseSourceBranch,
+	})
+	if err != nil {
+		return nil, nil, err
+	}
+	return textResult(pr)
+}
