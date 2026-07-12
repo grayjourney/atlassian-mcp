@@ -2,6 +2,7 @@ package atlassian
 
 import (
 	"context"
+	"encoding/json"
 	"fmt"
 	"io"
 	"net/http"
@@ -550,6 +551,7 @@ func TestDCAddPRComment(t *testing.T) {
 	if cap.method != http.MethodPost || !strings.HasSuffix(cap.path, "/pull-requests/7/comments") {
 		t.Errorf("got %s %s", cap.method, cap.path)
 	}
+	wantBearerAuth(t, cap.auth, "pat")
 	if cap.body["text"] != "nit" {
 		t.Errorf("text = %v", cap.body["text"])
 	}
@@ -568,6 +570,19 @@ func TestDCAddPRComment(t *testing.T) {
 	}
 }
 
+func TestDCAddPRCommentGeneralOmitsAnchor(t *testing.T) {
+	cap := &capture{}
+	resp := `{"id":1,"text":"lgtm","author":{"displayName":"Me"},"createdDate":1600000000000}`
+	srv := newServer(t, 201, resp, cap)
+	p := &dcProvider{rc: newBearerRESTClient(srv.URL, "pat", srv.Client())}
+	if _, err := p.AddPRComment(context.Background(), RepoRef{"PROJ", "repo"}, 7, NewComment{Body: "lgtm"}); err != nil {
+		t.Fatalf("AddPRComment: %v", err)
+	}
+	if _, ok := cap.body["anchor"]; ok {
+		t.Errorf("anchor should be omitted for general comment, got body = %v", cap.body)
+	}
+}
+
 func TestDCApprovePR(t *testing.T) {
 	cap := &capture{}
 	srv := newServer(t, 200, `{"approved":true}`, cap)
@@ -578,6 +593,7 @@ func TestDCApprovePR(t *testing.T) {
 	if cap.method != http.MethodPost || !strings.HasSuffix(cap.path, "/pull-requests/7/approve") {
 		t.Errorf("got %s %s", cap.method, cap.path)
 	}
+	wantBearerAuth(t, cap.auth, "pat")
 }
 
 func TestDCUnapprovePR(t *testing.T) {
@@ -590,41 +606,157 @@ func TestDCUnapprovePR(t *testing.T) {
 	if cap.method != http.MethodDelete || !strings.HasSuffix(cap.path, "/pull-requests/7/approve") {
 		t.Errorf("got %s %s", cap.method, cap.path)
 	}
+	wantBearerAuth(t, cap.auth, "pat")
 }
 
+// TestDCDeclinePR proves DeclinePR performs a GET (to read "version") followed
+// by the mutating POST /decline?version={n}, and that the version used in the
+// POST comes from the GET response rather than being hardcoded.
 func TestDCDeclinePR(t *testing.T) {
-	cap := &capture{}
-	resp := `{"id":7,"version":3,"title":"x","state":"OPEN","fromRef":{"displayId":"f"},"toRef":{"displayId":"develop"},"author":{"user":{"displayName":"Al"}}}`
-	srv := newServer(t, 200, resp, cap)
+	var gotVersionGet bool
+	var declineMethod, declinePath, declineQuery, declineAuth string
+	var declineCalled bool
+	srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		w.Header().Set("Content-Type", "application/json")
+		switch {
+		case r.Method == http.MethodGet && strings.HasSuffix(r.URL.Path, "/pull-requests/7"):
+			gotVersionGet = true
+			w.WriteHeader(200)
+			_, _ = io.WriteString(w, `{"id":7,"version":7,"title":"x","state":"OPEN","fromRef":{"displayId":"f"},"toRef":{"displayId":"develop"},"author":{"user":{"displayName":"Al"}}}`)
+		case strings.HasSuffix(r.URL.Path, "/decline"):
+			declineCalled = true
+			declineMethod = r.Method
+			declinePath = r.URL.Path
+			declineQuery = r.URL.RawQuery
+			declineAuth = r.Header.Get("Authorization")
+			w.WriteHeader(200)
+			_, _ = io.WriteString(w, `{"id":7,"version":8,"title":"x","state":"DECLINED","fromRef":{"displayId":"f"},"toRef":{"displayId":"develop"},"author":{"user":{"displayName":"Al"}}}`)
+		default:
+			w.WriteHeader(404)
+		}
+	}))
+	t.Cleanup(srv.Close)
+
 	p := &dcProvider{rc: newBearerRESTClient(srv.URL, "pat", srv.Client())}
 	if err := p.DeclinePR(context.Background(), RepoRef{"PROJ", "repo"}, 7); err != nil {
 		t.Fatalf("DeclinePR: %v", err)
 	}
-	if cap.method != http.MethodPost || !strings.HasSuffix(cap.path, "/pull-requests/7/decline") {
-		t.Errorf("got %s %s", cap.method, cap.path)
+	if !gotVersionGet {
+		t.Errorf("expected a version GET before the decline POST")
 	}
-	if !strings.Contains(cap.query, "version=3") {
-		t.Errorf("query = %q, want version=3", cap.query)
+	if !declineCalled {
+		t.Fatalf("expected a decline POST to be issued")
+	}
+	if declineMethod != http.MethodPost || !strings.HasSuffix(declinePath, "/pull-requests/7/decline") {
+		t.Errorf("decline request = %s %s", declineMethod, declinePath)
+	}
+	if !strings.Contains(declineQuery, "version=7") {
+		t.Errorf("decline query = %q, want version=7 (sourced from GET, not hardcoded)", declineQuery)
+	}
+	wantBearerAuth(t, declineAuth, "pat")
+}
+
+// TestDCDeclinePRVersionFetchFails proves that when the version-fetch GET
+// fails, DeclinePR returns an error WITHOUT issuing the mutating decline POST.
+func TestDCDeclinePRVersionFetchFails(t *testing.T) {
+	var declineCalled bool
+	srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		if strings.HasSuffix(r.URL.Path, "/decline") {
+			declineCalled = true
+		}
+		w.WriteHeader(404)
+	}))
+	t.Cleanup(srv.Close)
+
+	p := &dcProvider{rc: newBearerRESTClient(srv.URL, "pat", srv.Client())}
+	if err := p.DeclinePR(context.Background(), RepoRef{"PROJ", "repo"}, 7); err == nil {
+		t.Fatal("expected error when version fetch fails")
+	}
+	if declineCalled {
+		t.Errorf("decline POST must not be issued when version fetch fails")
 	}
 }
 
+// TestDCMergePR proves MergePR performs a GET (to read "version") followed by
+// the mutating POST /merge?version={n} using the value from the GET, and that
+// Cloud-only merge fields (merge_strategy, close_source_branch) are NOT sent
+// since DC ignores them.
 func TestDCMergePR(t *testing.T) {
-	cap := &capture{}
-	resp := `{"id":7,"version":3,"title":"x","state":"MERGED","fromRef":{"displayId":"f"},"toRef":{"displayId":"develop"},"author":{"user":{"displayName":"Al"}}}`
-	srv := newServer(t, 200, resp, cap)
+	var gotVersionGet bool
+	var mergeMethod, mergePath, mergeQuery, mergeAuth string
+	var mergeBody map[string]any
+	var mergeCalled bool
+	srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		w.Header().Set("Content-Type", "application/json")
+		switch {
+		case r.Method == http.MethodGet && strings.HasSuffix(r.URL.Path, "/pull-requests/7"):
+			gotVersionGet = true
+			w.WriteHeader(200)
+			_, _ = io.WriteString(w, `{"id":7,"version":7,"title":"x","state":"OPEN","fromRef":{"displayId":"f"},"toRef":{"displayId":"develop"},"author":{"user":{"displayName":"Al"}}}`)
+		case strings.HasSuffix(r.URL.Path, "/merge"):
+			mergeCalled = true
+			mergeMethod = r.Method
+			mergePath = r.URL.Path
+			mergeQuery = r.URL.RawQuery
+			mergeAuth = r.Header.Get("Authorization")
+			if raw, _ := io.ReadAll(r.Body); len(raw) > 0 {
+				_ = json.Unmarshal(raw, &mergeBody)
+			}
+			w.WriteHeader(200)
+			_, _ = io.WriteString(w, `{"id":7,"state":"MERGED","fromRef":{"displayId":"f"},"toRef":{"displayId":"develop"},"author":{"user":{"displayName":"Al"}}}`)
+		default:
+			w.WriteHeader(404)
+		}
+	}))
+	t.Cleanup(srv.Close)
+
 	p := &dcProvider{rc: newBearerRESTClient(srv.URL, "pat", srv.Client())}
 	pr, err := p.MergePR(context.Background(), RepoRef{"PROJ", "repo"}, 7, MergeOptions{Strategy: "squash", CloseSourceBranch: true})
 	if err != nil {
 		t.Fatalf("MergePR: %v", err)
 	}
-	if cap.method != http.MethodPost || !strings.HasSuffix(cap.path, "/pull-requests/7/merge") {
-		t.Errorf("got %s %s", cap.method, cap.path)
+	if !gotVersionGet {
+		t.Errorf("expected a version GET before the merge POST")
 	}
-	if !strings.Contains(cap.query, "version=3") {
-		t.Errorf("query = %q, want version=3", cap.query)
+	if !mergeCalled {
+		t.Fatalf("expected a merge POST to be issued")
 	}
+	if mergeMethod != http.MethodPost || !strings.HasSuffix(mergePath, "/pull-requests/7/merge") {
+		t.Errorf("merge request = %s %s", mergeMethod, mergePath)
+	}
+	if !strings.Contains(mergeQuery, "version=7") {
+		t.Errorf("merge query = %q, want version=7 (sourced from GET, not hardcoded)", mergeQuery)
+	}
+	if _, ok := mergeBody["merge_strategy"]; ok {
+		t.Errorf("merge_strategy should not be sent to DC, got body = %v", mergeBody)
+	}
+	if _, ok := mergeBody["close_source_branch"]; ok {
+		t.Errorf("close_source_branch should not be sent to DC, got body = %v", mergeBody)
+	}
+	wantBearerAuth(t, mergeAuth, "pat")
 	if pr.State != "MERGED" {
 		t.Errorf("state = %q", pr.State)
+	}
+}
+
+// TestDCMergePRVersionFetchFails proves that when the version-fetch GET
+// fails, MergePR returns an error WITHOUT issuing the mutating merge POST.
+func TestDCMergePRVersionFetchFails(t *testing.T) {
+	var mergeCalled bool
+	srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		if strings.HasSuffix(r.URL.Path, "/merge") {
+			mergeCalled = true
+		}
+		w.WriteHeader(404)
+	}))
+	t.Cleanup(srv.Close)
+
+	p := &dcProvider{rc: newBearerRESTClient(srv.URL, "pat", srv.Client())}
+	if _, err := p.MergePR(context.Background(), RepoRef{"PROJ", "repo"}, 7, MergeOptions{Strategy: "squash"}); err == nil {
+		t.Fatal("expected error when version fetch fails")
+	}
+	if mergeCalled {
+		t.Errorf("merge POST must not be issued when version fetch fails")
 	}
 }
 
@@ -640,12 +772,29 @@ func TestDCCreatePR(t *testing.T) {
 	if cap.method != http.MethodPost || cap.path != "/rest/api/1.0/projects/PROJ/repos/repo/pull-requests" {
 		t.Errorf("got %s %s", cap.method, cap.path)
 	}
+	wantBearerAuth(t, cap.auth, "pat")
 	if cap.body["title"] != "New" {
 		t.Errorf("title = %v", cap.body["title"])
 	}
 	fromRef, ok := cap.body["fromRef"].(map[string]any)
 	if !ok || fromRef["id"] != "refs/heads/feature/x" {
 		t.Errorf("fromRef = %v", fromRef)
+	}
+	toRef, ok := cap.body["toRef"].(map[string]any)
+	if !ok || toRef["id"] != "refs/heads/develop" {
+		t.Errorf("toRef = %v", toRef)
+	}
+	reviewers, ok := cap.body["reviewers"].([]any)
+	if !ok || len(reviewers) != 1 {
+		t.Fatalf("reviewers = %v", cap.body["reviewers"])
+	}
+	first, ok := reviewers[0].(map[string]any)
+	if !ok {
+		t.Fatalf("reviewers[0] = %v", reviewers[0])
+	}
+	user, ok := first["user"].(map[string]any)
+	if !ok || user["name"] != "bob" {
+		t.Errorf("reviewers[0].user = %v", first["user"])
 	}
 	if pr.ID != 42 {
 		t.Errorf("id = %d", pr.ID)
@@ -664,6 +813,7 @@ func TestDCCreateBranch(t *testing.T) {
 	if cap.method != http.MethodPost || cap.path != "/rest/api/1.0/projects/PROJ/repos/repo/branches" {
 		t.Errorf("got %s %s", cap.method, cap.path)
 	}
+	wantBearerAuth(t, cap.auth, "pat")
 	if cap.body["name"] != "feature/new" || cap.body["startPoint"] != "develop" {
 		t.Errorf("body = %v", cap.body)
 	}

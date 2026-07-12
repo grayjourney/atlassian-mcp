@@ -828,11 +828,8 @@ func (p *dcProvider) AddPRComment(ctx context.Context, repo RepoRef, id int, c N
 	body := map[string]any{"text": c.Body}
 	if c.Inline != nil {
 		fileType := "TO"
-		switch strings.ToUpper(c.Inline.Side) {
-		case "FROM":
+		if strings.ToUpper(c.Inline.Side) == "FROM" {
 			fileType = "FROM"
-		case "TO":
-			fileType = "TO"
 		}
 		body["anchor"] = map[string]any{
 			"path":     c.Inline.Path,
