@@ -308,4 +308,9 @@ func (s *Server) Register(srv *mcp.Server) {
 		Description: "List Bitbucket pull requests with optional filters (state, source/destination branch, author).",
 		Annotations: readOnly,
 	}, s.bitbucketListPullRequests)
+	mcp.AddTool(srv, &mcp.Tool{
+		Name:        "bitbucket_list_branches",
+		Description: "List Bitbucket repository branches with optional name filter and limit.",
+		Annotations: readOnly,
+	}, s.bitbucketListBranches)
 }

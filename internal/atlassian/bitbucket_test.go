@@ -161,3 +161,20 @@ func TestCloudListPullRequests(t *testing.T) {
 		t.Errorf("prs = %+v", prs)
 	}
 }
+
+func TestCloudListBranches(t *testing.T) {
+	cap := &capture{}
+	resp := `{"values":[{"name":"feature/abu-engine","target":{"hash":"abc123"}}],"next":""}`
+	srv := newServer(t, 200, resp, cap)
+	p := &cloudProvider{rc: newRESTClient(srv.URL, "u", "t", srv.Client())}
+	bs, err := p.ListBranches(context.Background(), RepoRef{"ws", "repo"}, "feature", 10)
+	if err != nil {
+		t.Fatalf("ListBranches: %v", err)
+	}
+	if cap.path != "/repositories/ws/repo/refs/branches" {
+		t.Errorf("path = %q", cap.path)
+	}
+	if len(bs) != 1 || bs[0].Name != "feature/abu-engine" || bs[0].Target != "abc123" {
+		t.Errorf("branches = %+v", bs)
+	}
+}

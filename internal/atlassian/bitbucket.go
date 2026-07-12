@@ -386,7 +386,28 @@ func (p *cloudProvider) ListPRComments(ctx context.Context, repo RepoRef, id int
 }
 
 func (p *cloudProvider) ListBranches(ctx context.Context, repo RepoRef, filter string, limit int) ([]Branch, error) {
-	return nil, fmt.Errorf("not implemented")
+	q := url.Values{}
+	if filter != "" {
+		q.Set("q", fmt.Sprintf(`name ~ "%s"`, filter))
+	}
+	if limit > 0 {
+		q.Set("pagelen", fmt.Sprintf("%d", limit))
+	}
+	var out []Branch
+	err := followPaged(ctx, p.rc, fmt.Sprintf("/repositories/%s/%s/refs/branches", repo.Namespace, repo.RepoSlug), q, limit, func(raw json.RawMessage) (int, error) {
+		var page []struct {
+			Name   string `json:"name"`
+			Target struct{ Hash string } `json:"target"`
+		}
+		if err := json.Unmarshal(raw, &page); err != nil {
+			return 0, err
+		}
+		for _, b := range page {
+			out = append(out, Branch{Name: b.Name, Target: b.Target.Hash})
+		}
+		return len(page), nil
+	})
+	return out, err
 }
 
 func (p *cloudProvider) GetCommit(ctx context.Context, repo RepoRef, sha string) (*Commit, error) {

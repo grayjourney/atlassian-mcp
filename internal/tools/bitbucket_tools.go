@@ -125,3 +125,26 @@ func (s *Server) bitbucketListPullRequests(ctx context.Context, _ *mcp.CallToolR
 	}
 	return textResult(prs)
 }
+
+type bitbucketListBranchesInput struct {
+	Workspace string `json:"workspace,omitempty" jsonschema:"Bitbucket workspace; defaults to configured workspace"`
+	RepoSlug  string `json:"repo_slug" jsonschema:"repository slug"`
+	Filter    string `json:"filter,omitempty" jsonschema:"filter branches by name pattern"`
+	Limit     int    `json:"limit,omitempty" jsonschema:"max branches to return"`
+}
+
+func (s *Server) bitbucketListBranches(ctx context.Context, _ *mcp.CallToolRequest, in bitbucketListBranchesInput) (*mcp.CallToolResult, any, error) {
+	bb, cfg, err := s.bitbucket()
+	if err != nil {
+		return nil, nil, err
+	}
+	ref, err := repoRef(cfg, in.Workspace, in.RepoSlug)
+	if err != nil {
+		return nil, nil, err
+	}
+	branches, err := bb.ListBranches(ctx, ref, in.Filter, in.Limit)
+	if err != nil {
+		return nil, nil, err
+	}
+	return textResult(branches)
+}
