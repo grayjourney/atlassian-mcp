@@ -6,6 +6,7 @@ import (
 	"fmt"
 	"net/http"
 	"net/url"
+	"strconv"
 	"strings"
 
 	"github.com/grayjourney/atlassian-mcp/internal/config"
@@ -229,7 +230,7 @@ type cloudPR struct {
 	Destination struct {
 		Branch struct{ Name string } `json:"branch"`
 	} `json:"destination"`
-	Author       struct {
+	Author struct {
 		DisplayName string `json:"display_name"`
 	} `json:"author"`
 	CommentCount int `json:"comment_count"`
@@ -327,9 +328,9 @@ func (p *cloudProvider) ListPRFiles(ctx context.Context, repo RepoRef, id int) (
 	var out []FileChange
 	err := followPaged(ctx, p.rc, p.prPath(repo, id)+"/diffstat", nil, 0, func(raw json.RawMessage) (int, error) {
 		var page []struct {
-			Status       string `json:"status"`
-			LinesAdded   int    `json:"lines_added"`
-			LinesRemoved int    `json:"lines_removed"`
+			Status       string                 `json:"status"`
+			LinesAdded   int                    `json:"lines_added"`
+			LinesRemoved int                    `json:"lines_removed"`
 			New          *struct{ Path string } `json:"new"`
 			Old          *struct{ Path string } `json:"old"`
 		}
@@ -354,10 +355,12 @@ func (p *cloudProvider) ListPRComments(ctx context.Context, repo RepoRef, id int
 	var out []PRComment
 	err := followPaged(ctx, p.rc, p.prPath(repo, id)+"/comments", nil, 0, func(raw json.RawMessage) (int, error) {
 		var page []struct {
-			ID      int    `json:"id"`
-			User    struct{ DisplayName string `json:"display_name"` } `json:"user"`
+			ID   int `json:"id"`
+			User struct {
+				DisplayName string `json:"display_name"`
+			} `json:"user"`
 			Content struct{ Raw string } `json:"content"`
-			Created string `json:"created_on"`
+			Created string               `json:"created_on"`
 			Inline  *struct {
 				Path string `json:"path"`
 				To   *int   `json:"to"`
@@ -396,7 +399,7 @@ func (p *cloudProvider) ListBranches(ctx context.Context, repo RepoRef, filter s
 	var out []Branch
 	err := followPaged(ctx, p.rc, fmt.Sprintf("/repositories/%s/%s/refs/branches", repo.Namespace, repo.RepoSlug), q, limit, func(raw json.RawMessage) (int, error) {
 		var page []struct {
-			Name   string `json:"name"`
+			Name   string                `json:"name"`
 			Target struct{ Hash string } `json:"target"`
 		}
 		if err := json.Unmarshal(raw, &page); err != nil {
@@ -417,7 +420,9 @@ func (p *cloudProvider) GetCommit(ctx context.Context, repo RepoRef, sha string)
 		Date    string `json:"date"`
 		Author  struct {
 			Raw  string `json:"raw"`
-			User struct{ DisplayName string `json:"display_name"` } `json:"user"`
+			User struct {
+				DisplayName string `json:"display_name"`
+			} `json:"user"`
 		} `json:"author"`
 	}
 	if err := p.rc.do(ctx, http.MethodGet, fmt.Sprintf("/repositories/%s/%s/commit/%s", repo.Namespace, repo.RepoSlug, sha), nil, nil, &raw); err != nil {
@@ -447,10 +452,12 @@ func (p *cloudProvider) AddPRComment(ctx context.Context, repo RepoRef, id int, 
 		body["inline"] = map[string]any{"path": c.Inline.Path, "to": c.Inline.Line}
 	}
 	var raw struct {
-		ID      int    `json:"id"`
-		User    struct{ DisplayName string `json:"display_name"` } `json:"user"`
+		ID   int `json:"id"`
+		User struct {
+			DisplayName string `json:"display_name"`
+		} `json:"user"`
 		Content struct{ Raw string } `json:"content"`
-		Created string `json:"created_on"`
+		Created string               `json:"created_on"`
 	}
 	if err := p.rc.do(ctx, http.MethodPost, p.prPath(repo, id)+"/comments", nil, body, &raw); err != nil {
 		return nil, err
@@ -521,7 +528,7 @@ func (p *cloudProvider) CreatePR(ctx context.Context, repo RepoRef, in NewPullRe
 func (p *cloudProvider) CreateBranch(ctx context.Context, repo RepoRef, name, fromRef string) (*Branch, error) {
 	body := map[string]any{"name": name, "target": map[string]any{"hash": fromRef}}
 	var raw struct {
-		Name   string `json:"name"`
+		Name   string                `json:"name"`
 		Target struct{ Hash string } `json:"target"`
 	}
 	if err := p.rc.do(ctx, http.MethodPost, fmt.Sprintf("/repositories/%s/%s/refs/branches", repo.Namespace, repo.RepoSlug), nil, body, &raw); err != nil {
@@ -641,11 +648,34 @@ func (p *dcProvider) GetPullRequest(ctx context.Context, repo RepoRef, id int) (
 }
 
 func (p *dcProvider) ListPullRequests(ctx context.Context, repo RepoRef, opts PRListOptions) ([]PullRequest, error) {
-	return nil, fmt.Errorf("not implemented")
+	q := url.Values{}
+	if opts.State != "" {
+		q.Set("state", strings.ToUpper(opts.State))
+	}
+	if opts.DestinationBranch != "" {
+		q.Set("at", "refs/heads/"+opts.DestinationBranch)
+	}
+	path := fmt.Sprintf("%s/projects/%s/repos/%s/pull-requests", defaultDCAPIPrefix, repo.Namespace, repo.RepoSlug)
+	var out []PullRequest
+	err := followDCPaged(ctx, p.rc, path, q, opts.Limit, func(raw json.RawMessage) (int, error) {
+		var page []dcPR
+		if err := json.Unmarshal(raw, &page); err != nil {
+			return 0, err
+		}
+		for _, v := range page {
+			out = append(out, *v.toPullRequest())
+		}
+		return len(page), nil
+	})
+	return out, err
 }
 
 func (p *dcProvider) GetPRDiff(ctx context.Context, repo RepoRef, id int) (string, error) {
-	return "", fmt.Errorf("not implemented")
+	body, _, err := p.rc.getRaw(ctx, http.MethodGet, p.prPath(repo, id)+".diff", nil)
+	if err != nil {
+		return "", err
+	}
+	return string(body), nil
 }
 
 func (p *dcProvider) ListPRFiles(ctx context.Context, repo RepoRef, id int) ([]FileChange, error) {
@@ -657,15 +687,61 @@ func (p *dcProvider) ListPRComments(ctx context.Context, repo RepoRef, id int) (
 }
 
 func (p *dcProvider) ListBranches(ctx context.Context, repo RepoRef, filter string, limit int) ([]Branch, error) {
-	return nil, fmt.Errorf("not implemented")
+	q := url.Values{}
+	if filter != "" {
+		q.Set("filterText", filter)
+	}
+	path := fmt.Sprintf("%s/projects/%s/repos/%s/branches", defaultDCAPIPrefix, repo.Namespace, repo.RepoSlug)
+	var out []Branch
+	err := followDCPaged(ctx, p.rc, path, q, limit, func(raw json.RawMessage) (int, error) {
+		var page []struct {
+			DisplayID    string `json:"displayId"`
+			LatestCommit string `json:"latestCommit"`
+		}
+		if err := json.Unmarshal(raw, &page); err != nil {
+			return 0, err
+		}
+		for _, b := range page {
+			out = append(out, Branch{Name: b.DisplayID, Target: b.LatestCommit})
+		}
+		return len(page), nil
+	})
+	return out, err
 }
 
 func (p *dcProvider) GetCommit(ctx context.Context, repo RepoRef, sha string) (*Commit, error) {
-	return nil, fmt.Errorf("not implemented")
+	var raw struct {
+		ID      string `json:"id"`
+		Message string `json:"message"`
+		Author  struct {
+			Name         string `json:"name"`
+			EmailAddress string `json:"emailAddress"`
+		} `json:"author"`
+		AuthorTimestamp int64 `json:"authorTimestamp"`
+	}
+	path := fmt.Sprintf("%s/projects/%s/repos/%s/commits/%s", defaultDCAPIPrefix, repo.Namespace, repo.RepoSlug, sha)
+	if err := p.rc.do(ctx, http.MethodGet, path, nil, nil, &raw); err != nil {
+		return nil, err
+	}
+	return &Commit{
+		SHA:     raw.ID,
+		Author:  raw.Author.Name,
+		Message: raw.Message,
+		Date:    strconv.FormatInt(raw.AuthorTimestamp, 10),
+	}, nil
 }
 
 func (p *dcProvider) GetFile(ctx context.Context, repo RepoRef, path, ref string) (string, error) {
-	return "", fmt.Errorf("not implemented")
+	q := url.Values{}
+	if ref != "" {
+		q.Set("at", ref)
+	}
+	filePath := fmt.Sprintf("%s/projects/%s/repos/%s/raw/%s", defaultDCAPIPrefix, repo.Namespace, repo.RepoSlug, path)
+	body, _, err := p.rc.getRaw(ctx, http.MethodGet, filePath, q)
+	if err != nil {
+		return "", err
+	}
+	return string(body), nil
 }
 
 func (p *dcProvider) AddPRComment(ctx context.Context, repo RepoRef, id int, c NewComment) (*PRComment, error) {

@@ -349,6 +349,111 @@ func TestCloudCreatePR(t *testing.T) {
 	}
 }
 
+func TestDCGetPRDiff(t *testing.T) {
+	cap := &capture{}
+	srv := newServer(t, 200, "diff --git a/x b/x\n+added\n", cap)
+	p := &dcProvider{rc: newBearerRESTClient(srv.URL, "pat", srv.Client())}
+	diff, err := p.GetPRDiff(context.Background(), RepoRef{"PROJ", "repo"}, 7)
+	if err != nil {
+		t.Fatalf("GetPRDiff: %v", err)
+	}
+	if !strings.HasSuffix(cap.path, "/rest/api/1.0/projects/PROJ/repos/repo/pull-requests/7.diff") {
+		t.Errorf("path = %q", cap.path)
+	}
+	wantBearerAuth(t, cap.auth, "pat")
+	if diff != "diff --git a/x b/x\n+added\n" {
+		t.Errorf("diff = %q", diff)
+	}
+}
+
+func TestDCGetFile(t *testing.T) {
+	cap := &capture{}
+	srv := newServer(t, 200, "package main\n", cap)
+	p := &dcProvider{rc: newBearerRESTClient(srv.URL, "pat", srv.Client())}
+	content, err := p.GetFile(context.Background(), RepoRef{"PROJ", "repo"}, "cmd/main.go", "develop")
+	if err != nil {
+		t.Fatalf("GetFile: %v", err)
+	}
+	if cap.path != "/rest/api/1.0/projects/PROJ/repos/repo/raw/cmd/main.go" {
+		t.Errorf("path = %q", cap.path)
+	}
+	if !strings.Contains(cap.query, "at=develop") {
+		t.Errorf("query = %q", cap.query)
+	}
+	if content != "package main\n" {
+		t.Errorf("content = %q", content)
+	}
+}
+
+func TestDCGetFileNoRefOmitsAtQuery(t *testing.T) {
+	cap := &capture{}
+	srv := newServer(t, 200, "package main\n", cap)
+	p := &dcProvider{rc: newBearerRESTClient(srv.URL, "pat", srv.Client())}
+	if _, err := p.GetFile(context.Background(), RepoRef{"PROJ", "repo"}, "cmd/main.go", ""); err != nil {
+		t.Fatalf("GetFile: %v", err)
+	}
+	if strings.Contains(cap.query, "at=") {
+		t.Errorf("query should omit at param, got %q", cap.query)
+	}
+}
+
+func TestDCListBranches(t *testing.T) {
+	cap := &capture{}
+	resp := `{"values":[{"displayId":"feature/x","latestCommit":"abc123"}],"isLastPage":true}`
+	srv := newServer(t, 200, resp, cap)
+	p := &dcProvider{rc: newBearerRESTClient(srv.URL, "pat", srv.Client())}
+	bs, err := p.ListBranches(context.Background(), RepoRef{"PROJ", "repo"}, "feature", 10)
+	if err != nil {
+		t.Fatalf("ListBranches: %v", err)
+	}
+	if cap.path != "/rest/api/1.0/projects/PROJ/repos/repo/branches" {
+		t.Errorf("path = %q", cap.path)
+	}
+	if !strings.Contains(cap.query, "filterText=feature") {
+		t.Errorf("query = %q", cap.query)
+	}
+	if len(bs) != 1 || bs[0].Name != "feature/x" || bs[0].Target != "abc123" {
+		t.Errorf("branches = %+v", bs)
+	}
+}
+
+func TestDCGetCommit(t *testing.T) {
+	cap := &capture{}
+	resp := `{"id":"abc123","message":"fix","author":{"name":"Al","emailAddress":"al@x"},"authorTimestamp":1600000000000}`
+	srv := newServer(t, 200, resp, cap)
+	p := &dcProvider{rc: newBearerRESTClient(srv.URL, "pat", srv.Client())}
+	c, err := p.GetCommit(context.Background(), RepoRef{"PROJ", "repo"}, "abc123")
+	if err != nil {
+		t.Fatalf("GetCommit: %v", err)
+	}
+	if cap.path != "/rest/api/1.0/projects/PROJ/repos/repo/commits/abc123" {
+		t.Errorf("path = %q", cap.path)
+	}
+	if c.SHA != "abc123" || c.Message != "fix" || c.Author != "Al" || c.Date != "1600000000000" {
+		t.Errorf("commit = %+v", c)
+	}
+}
+
+func TestDCListPullRequests(t *testing.T) {
+	cap := &capture{}
+	resp := `{"values":[{"id":1,"title":"A","state":"OPEN","fromRef":{"displayId":"x"},"toRef":{"displayId":"develop"},"author":{"user":{"displayName":"Al"}}}],"isLastPage":true}`
+	srv := newServer(t, 200, resp, cap)
+	p := &dcProvider{rc: newBearerRESTClient(srv.URL, "pat", srv.Client())}
+	prs, err := p.ListPullRequests(context.Background(), RepoRef{"PROJ", "repo"}, PRListOptions{State: "open", DestinationBranch: "develop", Limit: 25})
+	if err != nil {
+		t.Fatalf("ListPullRequests: %v", err)
+	}
+	if cap.path != "/rest/api/1.0/projects/PROJ/repos/repo/pull-requests" {
+		t.Errorf("path = %q", cap.path)
+	}
+	if !strings.Contains(cap.query, "state=OPEN") {
+		t.Errorf("query = %q", cap.query)
+	}
+	if len(prs) != 1 || prs[0].ID != 1 || prs[0].Source != "x" || prs[0].Destination != "develop" {
+		t.Errorf("prs = %+v", prs)
+	}
+}
+
 func TestCloudCreateBranch(t *testing.T) {
 	cap := &capture{}
 	srv := newServer(t, 201, `{"name":"feature/new","target":{"hash":"def456"}}`, cap)
