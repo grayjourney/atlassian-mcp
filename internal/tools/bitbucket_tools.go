@@ -222,3 +222,33 @@ func (s *Server) bitbucketAddPRComment(ctx context.Context, _ *mcp.CallToolReque
 	}
 	return textResult(comment)
 }
+
+func (s *Server) bitbucketApprovePR(ctx context.Context, _ *mcp.CallToolRequest, in bitbucketGetPRInput) (*mcp.CallToolResult, any, error) {
+	bb, cfg, err := s.bitbucket()
+	if err != nil {
+		return nil, nil, err
+	}
+	ref, err := repoRef(cfg, in.Workspace, in.RepoSlug)
+	if err != nil {
+		return nil, nil, err
+	}
+	if err := bb.ApprovePR(ctx, ref, in.PullRequestID); err != nil {
+		return nil, nil, err
+	}
+	return textResult(map[string]any{"status": "approved", "pull_request_id": in.PullRequestID})
+}
+
+func (s *Server) bitbucketUnapprovePR(ctx context.Context, _ *mcp.CallToolRequest, in bitbucketGetPRInput) (*mcp.CallToolResult, any, error) {
+	bb, cfg, err := s.bitbucket()
+	if err != nil {
+		return nil, nil, err
+	}
+	ref, err := repoRef(cfg, in.Workspace, in.RepoSlug)
+	if err != nil {
+		return nil, nil, err
+	}
+	if err := bb.UnapprovePR(ctx, ref, in.PullRequestID); err != nil {
+		return nil, nil, err
+	}
+	return textResult(map[string]any{"status": "unapproved", "pull_request_id": in.PullRequestID})
+}

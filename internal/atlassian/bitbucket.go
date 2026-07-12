@@ -463,11 +463,11 @@ func (p *cloudProvider) AddPRComment(ctx context.Context, repo RepoRef, id int, 
 }
 
 func (p *cloudProvider) ApprovePR(ctx context.Context, repo RepoRef, id int) error {
-	return fmt.Errorf("not implemented")
+	return p.rc.do(ctx, http.MethodPost, p.prPath(repo, id)+"/approve", nil, nil, nil)
 }
 
 func (p *cloudProvider) UnapprovePR(ctx context.Context, repo RepoRef, id int) error {
-	return fmt.Errorf("not implemented")
+	return p.rc.do(ctx, http.MethodDelete, p.prPath(repo, id)+"/approve", nil, nil, nil)
 }
 
 func (p *cloudProvider) DeclinePR(ctx context.Context, repo RepoRef, id int) error {

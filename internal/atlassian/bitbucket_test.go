@@ -247,3 +247,21 @@ func TestCloudAddPRCommentGeneralOmitsInline(t *testing.T) {
 		t.Errorf("inline should be omitted for general comment")
 	}
 }
+
+func TestCloudApproveAndUnapprove(t *testing.T) {
+	cap := &capture{}
+	srv := newServer(t, 200, `{"approved":true}`, cap)
+	p := &cloudProvider{rc: newRESTClient(srv.URL, "u", "t", srv.Client())}
+	if err := p.ApprovePR(context.Background(), RepoRef{"ws", "repo"}, 7); err != nil {
+		t.Fatalf("ApprovePR: %v", err)
+	}
+	if cap.method != http.MethodPost || cap.path != "/repositories/ws/repo/pullrequests/7/approve" {
+		t.Errorf("approve: %s %s", cap.method, cap.path)
+	}
+	if err := p.UnapprovePR(context.Background(), RepoRef{"ws", "repo"}, 7); err != nil {
+		t.Fatalf("UnapprovePR: %v", err)
+	}
+	if cap.method != http.MethodDelete {
+		t.Errorf("unapprove method = %s", cap.method)
+	}
+}

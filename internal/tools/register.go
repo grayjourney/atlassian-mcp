@@ -328,4 +328,14 @@ func (s *Server) Register(srv *mcp.Server) {
 		Description: "Add a general or inline comment to a Bitbucket pull request. Body accepts Markdown.",
 		Annotations: write,
 	}, s.bitbucketAddPRComment)
+	mcp.AddTool(srv, &mcp.Tool{
+		Name:        "bitbucket_approve_pr",
+		Description: "Approve a Bitbucket pull request.",
+		Annotations: write,
+	}, s.bitbucketApprovePR)
+	mcp.AddTool(srv, &mcp.Tool{
+		Name:        "bitbucket_unapprove_pr",
+		Description: "Withdraw approval from a Bitbucket pull request.",
+		Annotations: write,
+	}, s.bitbucketUnapprovePR)
 }
