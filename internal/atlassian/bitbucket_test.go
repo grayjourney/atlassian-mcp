@@ -81,7 +81,7 @@ func TestDCGetPullRequest(t *testing.T) {
 	if pr.ID != 1251 || pr.Source != "feature/x" || pr.Destination != "develop" || pr.Author != "Alice" {
 		t.Errorf("pr = %+v", pr)
 	}
-	if len(pr.Reviewers) != 1 || !pr.Reviewers[0].Approved || pr.Reviewers[0].Name != "Bob" {
+	if len(pr.Reviewers) != 1 || !pr.Reviewers[0].Approved || pr.Reviewers[0].Name != "Bob" || pr.Reviewers[0].Status != "approved" {
 		t.Errorf("reviewers = %+v", pr.Reviewers)
 	}
 	if pr.URL == "" {
