@@ -319,3 +319,26 @@ func TestCloudCreatePR(t *testing.T) {
 		t.Errorf("id = %d", pr.ID)
 	}
 }
+
+func TestCloudCreateBranch(t *testing.T) {
+	cap := &capture{}
+	srv := newServer(t, 201, `{"name":"feature/new","target":{"hash":"def456"}}`, cap)
+	p := &cloudProvider{rc: newRESTClient(srv.URL, "u", "t", srv.Client())}
+	b, err := p.CreateBranch(context.Background(), RepoRef{"ws", "repo"}, "feature/new", "develop")
+	if err != nil {
+		t.Fatalf("CreateBranch: %v", err)
+	}
+	if cap.method != http.MethodPost || cap.path != "/repositories/ws/repo/refs/branches" {
+		t.Errorf("got %s %s", cap.method, cap.path)
+	}
+	if cap.body["name"] != "feature/new" {
+		t.Errorf("name = %v", cap.body["name"])
+	}
+	target := cap.body["target"].(map[string]any)
+	if target["hash"] != "develop" {
+		t.Errorf("target.hash = %v", target["hash"])
+	}
+	if b.Name != "feature/new" || b.Target != "def456" {
+		t.Errorf("branch = %+v", b)
+	}
+}

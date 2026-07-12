@@ -330,3 +330,26 @@ func (s *Server) bitbucketCreatePullRequest(ctx context.Context, _ *mcp.CallTool
 	}
 	return textResult(pr)
 }
+
+type bitbucketCreateBranchInput struct {
+	Workspace string `json:"workspace,omitempty" jsonschema:"Bitbucket workspace; defaults to configured workspace"`
+	RepoSlug  string `json:"repo_slug" jsonschema:"repository slug"`
+	Name      string `json:"name" jsonschema:"new branch name"`
+	FromRef   string `json:"from_ref" jsonschema:"source commit hash or branch name"`
+}
+
+func (s *Server) bitbucketCreateBranch(ctx context.Context, _ *mcp.CallToolRequest, in bitbucketCreateBranchInput) (*mcp.CallToolResult, any, error) {
+	bb, cfg, err := s.bitbucket()
+	if err != nil {
+		return nil, nil, err
+	}
+	ref, err := repoRef(cfg, in.Workspace, in.RepoSlug)
+	if err != nil {
+		return nil, nil, err
+	}
+	branch, err := bb.CreateBranch(ctx, ref, in.Name, in.FromRef)
+	if err != nil {
+		return nil, nil, err
+	}
+	return textResult(branch)
+}

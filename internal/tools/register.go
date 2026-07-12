@@ -353,4 +353,9 @@ func (s *Server) Register(srv *mcp.Server) {
 		Description: "Create a new Bitbucket pull request with title, source/destination branches, optional description, reviewers, and auto-delete of source branch on merge.",
 		Annotations: write,
 	}, s.bitbucketCreatePullRequest)
+	mcp.AddTool(srv, &mcp.Tool{
+		Name:        "bitbucket_create_branch",
+		Description: "Create a new Bitbucket branch from a commit hash or branch name.",
+		Annotations: write,
+	}, s.bitbucketCreateBranch)
 }

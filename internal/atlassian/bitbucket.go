@@ -519,7 +519,15 @@ func (p *cloudProvider) CreatePR(ctx context.Context, repo RepoRef, in NewPullRe
 }
 
 func (p *cloudProvider) CreateBranch(ctx context.Context, repo RepoRef, name, fromRef string) (*Branch, error) {
-	return nil, fmt.Errorf("not implemented")
+	body := map[string]any{"name": name, "target": map[string]any{"hash": fromRef}}
+	var raw struct {
+		Name   string `json:"name"`
+		Target struct{ Hash string } `json:"target"`
+	}
+	if err := p.rc.do(ctx, http.MethodPost, fmt.Sprintf("/repositories/%s/%s/refs/branches", repo.Namespace, repo.RepoSlug), nil, body, &raw); err != nil {
+		return nil, err
+	}
+	return &Branch{Name: raw.Name, Target: raw.Target.Hash}, nil
 }
 
 // --- dcProvider stubs (implemented in Phase 4) ---
