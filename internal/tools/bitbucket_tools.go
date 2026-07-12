@@ -170,3 +170,26 @@ func (s *Server) bitbucketGetCommit(ctx context.Context, _ *mcp.CallToolRequest,
 	}
 	return textResult(commit)
 }
+
+type bitbucketGetFileInput struct {
+	Workspace string `json:"workspace,omitempty" jsonschema:"Bitbucket workspace; defaults to configured workspace"`
+	RepoSlug  string `json:"repo_slug" jsonschema:"repository slug"`
+	Path      string `json:"path" jsonschema:"file path, e.g. cmd/main.go"`
+	Ref       string `json:"ref,omitempty" jsonschema:"branch or commit ref; defaults to HEAD"`
+}
+
+func (s *Server) bitbucketGetFile(ctx context.Context, _ *mcp.CallToolRequest, in bitbucketGetFileInput) (*mcp.CallToolResult, any, error) {
+	bb, cfg, err := s.bitbucket()
+	if err != nil {
+		return nil, nil, err
+	}
+	ref, err := repoRef(cfg, in.Workspace, in.RepoSlug)
+	if err != nil {
+		return nil, nil, err
+	}
+	content, err := bb.GetFile(ctx, ref, in.Path, in.Ref)
+	if err != nil {
+		return nil, nil, err
+	}
+	return &mcp.CallToolResult{Content: []mcp.Content{&mcp.TextContent{Text: content}}}, nil, nil
+}

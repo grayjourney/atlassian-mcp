@@ -318,4 +318,9 @@ func (s *Server) Register(srv *mcp.Server) {
 		Description: "Get a Bitbucket commit's metadata: author, message, date, and SHA.",
 		Annotations: readOnly,
 	}, s.bitbucketGetCommit)
+	mcp.AddTool(srv, &mcp.Tool{
+		Name:        "bitbucket_get_file",
+		Description: "Get the raw content of a file in a Bitbucket repository by path and ref (branch or commit).",
+		Annotations: readOnly,
+	}, s.bitbucketGetFile)
 }

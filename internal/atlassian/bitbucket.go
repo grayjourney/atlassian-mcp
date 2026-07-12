@@ -431,7 +431,14 @@ func (p *cloudProvider) GetCommit(ctx context.Context, repo RepoRef, sha string)
 }
 
 func (p *cloudProvider) GetFile(ctx context.Context, repo RepoRef, path, ref string) (string, error) {
-	return "", fmt.Errorf("not implemented")
+	if ref == "" {
+		ref = "HEAD"
+	}
+	body, _, err := p.rc.getRaw(ctx, http.MethodGet, fmt.Sprintf("/repositories/%s/%s/src/%s/%s", repo.Namespace, repo.RepoSlug, ref, path), nil)
+	if err != nil {
+		return "", err
+	}
+	return string(body), nil
 }
 
 func (p *cloudProvider) AddPRComment(ctx context.Context, repo RepoRef, id int, c NewComment) (*PRComment, error) {

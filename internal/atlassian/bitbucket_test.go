@@ -195,3 +195,19 @@ func TestCloudGetCommit(t *testing.T) {
 		t.Errorf("commit = %+v", c)
 	}
 }
+
+func TestCloudGetFile(t *testing.T) {
+	cap := &capture{}
+	srv := newServer(t, 200, "package main\n", cap)
+	p := &cloudProvider{rc: newRESTClient(srv.URL, "u", "t", srv.Client())}
+	content, err := p.GetFile(context.Background(), RepoRef{"ws", "repo"}, "cmd/main.go", "develop")
+	if err != nil {
+		t.Fatalf("GetFile: %v", err)
+	}
+	if cap.path != "/repositories/ws/repo/src/develop/cmd/main.go" {
+		t.Errorf("path = %q", cap.path)
+	}
+	if content != "package main\n" {
+		t.Errorf("content = %q", content)
+	}
+}
