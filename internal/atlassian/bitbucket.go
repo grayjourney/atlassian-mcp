@@ -820,30 +820,131 @@ func (p *dcProvider) GetFile(ctx context.Context, repo RepoRef, path, ref string
 	return string(body), nil
 }
 
+func (p *dcProvider) repoPath(repo RepoRef) string {
+	return fmt.Sprintf("%s/projects/%s/repos/%s", defaultDCAPIPrefix, repo.Namespace, repo.RepoSlug)
+}
+
 func (p *dcProvider) AddPRComment(ctx context.Context, repo RepoRef, id int, c NewComment) (*PRComment, error) {
-	return nil, fmt.Errorf("not implemented")
+	body := map[string]any{"text": c.Body}
+	if c.Inline != nil {
+		fileType := "TO"
+		switch strings.ToUpper(c.Inline.Side) {
+		case "FROM":
+			fileType = "FROM"
+		case "TO":
+			fileType = "TO"
+		}
+		body["anchor"] = map[string]any{
+			"path":     c.Inline.Path,
+			"line":     c.Inline.Line,
+			"lineType": "CONTEXT",
+			"fileType": fileType,
+		}
+	}
+	var raw struct {
+		ID     int    `json:"id"`
+		Text   string `json:"text"`
+		Author struct {
+			DisplayName string `json:"displayName"`
+		} `json:"author"`
+		CreatedDate int64 `json:"createdDate"`
+	}
+	if err := p.rc.do(ctx, http.MethodPost, p.prPath(repo, id)+"/comments", nil, body, &raw); err != nil {
+		return nil, err
+	}
+	out := &PRComment{
+		ID:        raw.ID,
+		Author:    raw.Author.DisplayName,
+		Body:      raw.Text,
+		CreatedOn: strconv.FormatInt(raw.CreatedDate, 10),
+	}
+	if c.Inline != nil {
+		out.Inline = c.Inline
+	}
+	return out, nil
 }
 
 func (p *dcProvider) ApprovePR(ctx context.Context, repo RepoRef, id int) error {
-	return fmt.Errorf("not implemented")
+	return p.rc.do(ctx, http.MethodPost, p.prPath(repo, id)+"/approve", nil, nil, nil)
 }
 
 func (p *dcProvider) UnapprovePR(ctx context.Context, repo RepoRef, id int) error {
-	return fmt.Errorf("not implemented")
+	return p.rc.do(ctx, http.MethodDelete, p.prPath(repo, id)+"/approve", nil, nil, nil)
+}
+
+// prVersion fetches the current PR to read its "version" field, which Data
+// Center requires for optimistic-locking on decline/merge requests.
+func (p *dcProvider) prVersion(ctx context.Context, repo RepoRef, id int) (int, error) {
+	var raw dcPR
+	if err := p.rc.do(ctx, http.MethodGet, p.prPath(repo, id), nil, nil, &raw); err != nil {
+		return 0, err
+	}
+	return raw.Version, nil
 }
 
 func (p *dcProvider) DeclinePR(ctx context.Context, repo RepoRef, id int) error {
-	return fmt.Errorf("not implemented")
+	version, err := p.prVersion(ctx, repo, id)
+	if err != nil {
+		return err
+	}
+	q := url.Values{}
+	q.Set("version", strconv.Itoa(version))
+	return p.rc.do(ctx, http.MethodPost, p.prPath(repo, id)+"/decline", q, nil, nil)
 }
 
+// MergePR fetches the PR version for optimistic locking, then merges it. Data
+// Center's merge endpoint has no equivalent of Cloud's merge_strategy or
+// close_source_branch fields, so opts.Strategy and opts.CloseSourceBranch are
+// ignored here; only opts.Message (if set) is sent.
 func (p *dcProvider) MergePR(ctx context.Context, repo RepoRef, id int, opts MergeOptions) (*PullRequest, error) {
-	return nil, fmt.Errorf("not implemented")
+	version, err := p.prVersion(ctx, repo, id)
+	if err != nil {
+		return nil, err
+	}
+	q := url.Values{}
+	q.Set("version", strconv.Itoa(version))
+	var body any
+	if opts.Message != "" {
+		body = map[string]any{"message": opts.Message}
+	}
+	var raw dcPR
+	if err := p.rc.do(ctx, http.MethodPost, p.prPath(repo, id)+"/merge", q, body, &raw); err != nil {
+		return nil, err
+	}
+	return raw.toPullRequest(), nil
 }
 
 func (p *dcProvider) CreatePR(ctx context.Context, repo RepoRef, in NewPullRequest) (*PullRequest, error) {
-	return nil, fmt.Errorf("not implemented")
+	body := map[string]any{
+		"title":   in.Title,
+		"fromRef": map[string]any{"id": "refs/heads/" + in.Source},
+		"toRef":   map[string]any{"id": "refs/heads/" + in.Destination},
+	}
+	if in.Description != "" {
+		body["description"] = in.Description
+	}
+	if len(in.Reviewers) > 0 {
+		revs := make([]map[string]any, 0, len(in.Reviewers))
+		for _, r := range in.Reviewers {
+			revs = append(revs, map[string]any{"user": map[string]any{"name": r}})
+		}
+		body["reviewers"] = revs
+	}
+	var raw dcPR
+	if err := p.rc.do(ctx, http.MethodPost, p.repoPath(repo)+"/pull-requests", nil, body, &raw); err != nil {
+		return nil, err
+	}
+	return raw.toPullRequest(), nil
 }
 
 func (p *dcProvider) CreateBranch(ctx context.Context, repo RepoRef, name, fromRef string) (*Branch, error) {
-	return nil, fmt.Errorf("not implemented")
+	body := map[string]any{"name": name, "startPoint": fromRef}
+	var raw struct {
+		DisplayID    string `json:"displayId"`
+		LatestCommit string `json:"latestCommit"`
+	}
+	if err := p.rc.do(ctx, http.MethodPost, p.repoPath(repo)+"/branches", nil, body, &raw); err != nil {
+		return nil, err
+	}
+	return &Branch{Name: raw.DisplayID, Target: raw.LatestCommit}, nil
 }

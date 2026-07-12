@@ -537,3 +537,137 @@ func TestCloudCreateBranch(t *testing.T) {
 		t.Errorf("branch = %+v", b)
 	}
 }
+
+func TestDCAddPRComment(t *testing.T) {
+	cap := &capture{}
+	resp := `{"id":9,"text":"nit","author":{"displayName":"Me"},"createdDate":1600000000000}`
+	srv := newServer(t, 201, resp, cap)
+	p := &dcProvider{rc: newBearerRESTClient(srv.URL, "pat", srv.Client())}
+	c, err := p.AddPRComment(context.Background(), RepoRef{"PROJ", "repo"}, 7, NewComment{Body: "nit", Inline: &InlineAnchor{Path: "a.go", Line: 12, Side: "to"}})
+	if err != nil {
+		t.Fatalf("AddPRComment: %v", err)
+	}
+	if cap.method != http.MethodPost || !strings.HasSuffix(cap.path, "/pull-requests/7/comments") {
+		t.Errorf("got %s %s", cap.method, cap.path)
+	}
+	if cap.body["text"] != "nit" {
+		t.Errorf("text = %v", cap.body["text"])
+	}
+	anchor, ok := cap.body["anchor"].(map[string]any)
+	if !ok {
+		t.Fatalf("anchor missing from body: %v", cap.body)
+	}
+	if anchor["path"] != "a.go" || anchor["line"].(float64) != 12 || anchor["fileType"] != "TO" {
+		t.Errorf("anchor = %v", anchor)
+	}
+	if c.ID != 9 || c.Author != "Me" || c.Body != "nit" || c.CreatedOn != "1600000000000" {
+		t.Errorf("comment = %+v", c)
+	}
+	if c.Inline == nil || c.Inline.Path != "a.go" {
+		t.Errorf("inline = %+v", c.Inline)
+	}
+}
+
+func TestDCApprovePR(t *testing.T) {
+	cap := &capture{}
+	srv := newServer(t, 200, `{"approved":true}`, cap)
+	p := &dcProvider{rc: newBearerRESTClient(srv.URL, "pat", srv.Client())}
+	if err := p.ApprovePR(context.Background(), RepoRef{"PROJ", "repo"}, 7); err != nil {
+		t.Fatalf("ApprovePR: %v", err)
+	}
+	if cap.method != http.MethodPost || !strings.HasSuffix(cap.path, "/pull-requests/7/approve") {
+		t.Errorf("got %s %s", cap.method, cap.path)
+	}
+}
+
+func TestDCUnapprovePR(t *testing.T) {
+	cap := &capture{}
+	srv := newServer(t, 200, `{}`, cap)
+	p := &dcProvider{rc: newBearerRESTClient(srv.URL, "pat", srv.Client())}
+	if err := p.UnapprovePR(context.Background(), RepoRef{"PROJ", "repo"}, 7); err != nil {
+		t.Fatalf("UnapprovePR: %v", err)
+	}
+	if cap.method != http.MethodDelete || !strings.HasSuffix(cap.path, "/pull-requests/7/approve") {
+		t.Errorf("got %s %s", cap.method, cap.path)
+	}
+}
+
+func TestDCDeclinePR(t *testing.T) {
+	cap := &capture{}
+	resp := `{"id":7,"version":3,"title":"x","state":"OPEN","fromRef":{"displayId":"f"},"toRef":{"displayId":"develop"},"author":{"user":{"displayName":"Al"}}}`
+	srv := newServer(t, 200, resp, cap)
+	p := &dcProvider{rc: newBearerRESTClient(srv.URL, "pat", srv.Client())}
+	if err := p.DeclinePR(context.Background(), RepoRef{"PROJ", "repo"}, 7); err != nil {
+		t.Fatalf("DeclinePR: %v", err)
+	}
+	if cap.method != http.MethodPost || !strings.HasSuffix(cap.path, "/pull-requests/7/decline") {
+		t.Errorf("got %s %s", cap.method, cap.path)
+	}
+	if !strings.Contains(cap.query, "version=3") {
+		t.Errorf("query = %q, want version=3", cap.query)
+	}
+}
+
+func TestDCMergePR(t *testing.T) {
+	cap := &capture{}
+	resp := `{"id":7,"version":3,"title":"x","state":"MERGED","fromRef":{"displayId":"f"},"toRef":{"displayId":"develop"},"author":{"user":{"displayName":"Al"}}}`
+	srv := newServer(t, 200, resp, cap)
+	p := &dcProvider{rc: newBearerRESTClient(srv.URL, "pat", srv.Client())}
+	pr, err := p.MergePR(context.Background(), RepoRef{"PROJ", "repo"}, 7, MergeOptions{Strategy: "squash", CloseSourceBranch: true})
+	if err != nil {
+		t.Fatalf("MergePR: %v", err)
+	}
+	if cap.method != http.MethodPost || !strings.HasSuffix(cap.path, "/pull-requests/7/merge") {
+		t.Errorf("got %s %s", cap.method, cap.path)
+	}
+	if !strings.Contains(cap.query, "version=3") {
+		t.Errorf("query = %q, want version=3", cap.query)
+	}
+	if pr.State != "MERGED" {
+		t.Errorf("state = %q", pr.State)
+	}
+}
+
+func TestDCCreatePR(t *testing.T) {
+	cap := &capture{}
+	resp := `{"id":42,"title":"New","state":"OPEN","fromRef":{"displayId":"feature/x"},"toRef":{"displayId":"develop"},"author":{"user":{"displayName":"Me"}}}`
+	srv := newServer(t, 201, resp, cap)
+	p := &dcProvider{rc: newBearerRESTClient(srv.URL, "pat", srv.Client())}
+	pr, err := p.CreatePR(context.Background(), RepoRef{"PROJ", "repo"}, NewPullRequest{Title: "New", Source: "feature/x", Destination: "develop", Description: "desc", Reviewers: []string{"bob"}})
+	if err != nil {
+		t.Fatalf("CreatePR: %v", err)
+	}
+	if cap.method != http.MethodPost || cap.path != "/rest/api/1.0/projects/PROJ/repos/repo/pull-requests" {
+		t.Errorf("got %s %s", cap.method, cap.path)
+	}
+	if cap.body["title"] != "New" {
+		t.Errorf("title = %v", cap.body["title"])
+	}
+	fromRef, ok := cap.body["fromRef"].(map[string]any)
+	if !ok || fromRef["id"] != "refs/heads/feature/x" {
+		t.Errorf("fromRef = %v", fromRef)
+	}
+	if pr.ID != 42 {
+		t.Errorf("id = %d", pr.ID)
+	}
+}
+
+func TestDCCreateBranch(t *testing.T) {
+	cap := &capture{}
+	resp := `{"displayId":"feature/new","latestCommit":"def456"}`
+	srv := newServer(t, 200, resp, cap)
+	p := &dcProvider{rc: newBearerRESTClient(srv.URL, "pat", srv.Client())}
+	b, err := p.CreateBranch(context.Background(), RepoRef{"PROJ", "repo"}, "feature/new", "develop")
+	if err != nil {
+		t.Fatalf("CreateBranch: %v", err)
+	}
+	if cap.method != http.MethodPost || cap.path != "/rest/api/1.0/projects/PROJ/repos/repo/branches" {
+		t.Errorf("got %s %s", cap.method, cap.path)
+	}
+	if cap.body["name"] != "feature/new" || cap.body["startPoint"] != "develop" {
+		t.Errorf("body = %v", cap.body)
+	}
+	if b.Name != "feature/new" || b.Target != "def456" {
+		t.Errorf("branch = %+v", b)
+	}
+}
