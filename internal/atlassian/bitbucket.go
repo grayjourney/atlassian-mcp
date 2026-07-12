@@ -281,7 +281,38 @@ func (p *cloudProvider) GetPullRequest(ctx context.Context, repo RepoRef, id int
 }
 
 func (p *cloudProvider) ListPullRequests(ctx context.Context, repo RepoRef, opts PRListOptions) ([]PullRequest, error) {
-	return nil, fmt.Errorf("not implemented")
+	q := url.Values{}
+	if opts.State != "" {
+		q.Set("state", strings.ToUpper(opts.State))
+	}
+	var terms []string
+	if opts.SourceBranch != "" {
+		terms = append(terms, fmt.Sprintf(`source.branch.name="%s"`, opts.SourceBranch))
+	}
+	if opts.DestinationBranch != "" {
+		terms = append(terms, fmt.Sprintf(`destination.branch.name="%s"`, opts.DestinationBranch))
+	}
+	if opts.Author != "" {
+		terms = append(terms, fmt.Sprintf(`author.username="%s"`, opts.Author))
+	}
+	if len(terms) > 0 {
+		q.Set("q", strings.Join(terms, " AND "))
+	}
+	if opts.Limit > 0 {
+		q.Set("pagelen", fmt.Sprintf("%d", opts.Limit))
+	}
+	var out []PullRequest
+	err := followPaged(ctx, p.rc, fmt.Sprintf("/repositories/%s/%s/pullrequests", repo.Namespace, repo.RepoSlug), q, opts.Limit, func(raw json.RawMessage) (int, error) {
+		var page []cloudPR
+		if err := json.Unmarshal(raw, &page); err != nil {
+			return 0, err
+		}
+		for _, pr := range page {
+			out = append(out, *pr.toPullRequest())
+		}
+		return len(page), nil
+	})
+	return out, err
 }
 
 func (p *cloudProvider) GetPRDiff(ctx context.Context, repo RepoRef, id int) (string, error) {

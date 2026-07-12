@@ -303,4 +303,9 @@ func (s *Server) Register(srv *mcp.Server) {
 		Description: "List general and inline comments on a Bitbucket PR.",
 		Annotations: readOnly,
 	}, s.bitbucketListPRComments)
+	mcp.AddTool(srv, &mcp.Tool{
+		Name:        "bitbucket_list_pull_requests",
+		Description: "List Bitbucket pull requests with optional filters (state, source/destination branch, author).",
+		Annotations: readOnly,
+	}, s.bitbucketListPullRequests)
 }

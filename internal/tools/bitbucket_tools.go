@@ -93,3 +93,35 @@ func (s *Server) bitbucketListPRComments(ctx context.Context, _ *mcp.CallToolReq
 	}
 	return textResult(comments)
 }
+
+type bitbucketListPRsInput struct {
+	Workspace         string `json:"workspace,omitempty" jsonschema:"workspace; defaults to configured"`
+	RepoSlug          string `json:"repo_slug" jsonschema:"repository slug"`
+	State             string `json:"state,omitempty" jsonschema:"OPEN | MERGED | DECLINED | SUPERSEDED"`
+	SourceBranch      string `json:"source_branch,omitempty" jsonschema:"filter by source branch"`
+	DestinationBranch string `json:"destination_branch,omitempty" jsonschema:"filter by target branch"`
+	Author            string `json:"author,omitempty" jsonschema:"filter by author username"`
+	Limit             int    `json:"limit,omitempty" jsonschema:"max PRs to return"`
+}
+
+func (s *Server) bitbucketListPullRequests(ctx context.Context, _ *mcp.CallToolRequest, in bitbucketListPRsInput) (*mcp.CallToolResult, any, error) {
+	bb, cfg, err := s.bitbucket()
+	if err != nil {
+		return nil, nil, err
+	}
+	ref, err := repoRef(cfg, in.Workspace, in.RepoSlug)
+	if err != nil {
+		return nil, nil, err
+	}
+	prs, err := bb.ListPullRequests(ctx, ref, atlassian.PRListOptions{
+		State:             in.State,
+		SourceBranch:      in.SourceBranch,
+		DestinationBranch: in.DestinationBranch,
+		Author:            in.Author,
+		Limit:             in.Limit,
+	})
+	if err != nil {
+		return nil, nil, err
+	}
+	return textResult(prs)
+}

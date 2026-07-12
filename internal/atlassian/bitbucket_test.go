@@ -6,6 +6,7 @@ import (
 	"io"
 	"net/http"
 	"net/http/httptest"
+	"strings"
 	"testing"
 
 	"github.com/grayjourney/atlassian-mcp/internal/config"
@@ -138,5 +139,25 @@ func TestCloudListPRComments(t *testing.T) {
 	}
 	if cs[1].Inline != nil {
 		t.Errorf("second comment should be general")
+	}
+}
+
+func TestCloudListPullRequests(t *testing.T) {
+	cap := &capture{}
+	resp := `{"values":[{"id":1,"title":"A","state":"OPEN","source":{"branch":{"name":"x"}},"destination":{"branch":{"name":"develop"}},"author":{"display_name":"Al"}}],"next":""}`
+	srv := newServer(t, 200, resp, cap)
+	p := &cloudProvider{rc: newRESTClient(srv.URL, "u", "t", srv.Client())}
+	prs, err := p.ListPullRequests(context.Background(), RepoRef{"ws", "repo"}, PRListOptions{State: "open", DestinationBranch: "develop", Limit: 25})
+	if err != nil {
+		t.Fatalf("ListPullRequests: %v", err)
+	}
+	if cap.path != "/repositories/ws/repo/pullrequests" {
+		t.Errorf("path = %q", cap.path)
+	}
+	if !strings.Contains(cap.query, "state=OPEN") {
+		t.Errorf("query = %q", cap.query)
+	}
+	if len(prs) != 1 || prs[0].ID != 1 {
+		t.Errorf("prs = %+v", prs)
 	}
 }
