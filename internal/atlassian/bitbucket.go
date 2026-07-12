@@ -1,0 +1,330 @@
+package atlassian
+
+import (
+	"context"
+	"encoding/json"
+	"fmt"
+	"net/http"
+	"net/url"
+
+	"github.com/grayjourney/atlassian-mcp/internal/config"
+)
+
+const defaultCloudBaseURL = "https://api.bitbucket.org/2.0"
+
+// RepoRef identifies a repository. Namespace is the workspace (Cloud) or the
+// project key (Data Center).
+type RepoRef struct {
+	Namespace string
+	RepoSlug  string
+}
+
+type PullRequest struct {
+	ID           int        `json:"id"`
+	Title        string     `json:"title"`
+	Description  string     `json:"description,omitempty"`
+	State        string     `json:"state"`
+	Source       string     `json:"source"`
+	Destination  string     `json:"destination"`
+	Author       string     `json:"author"`
+	Reviewers    []Reviewer `json:"reviewers,omitempty"`
+	CommentCount int        `json:"comment_count"`
+	URL          string     `json:"url,omitempty"`
+	CreatedOn    string     `json:"created_on,omitempty"`
+	UpdatedOn    string     `json:"updated_on,omitempty"`
+}
+
+type Reviewer struct {
+	Name     string `json:"name"`
+	Approved bool   `json:"approved"`
+	Status   string `json:"status"` // approved | changes_requested | none
+}
+
+type InlineAnchor struct {
+	Path string `json:"path"`
+	Line int    `json:"line"`
+	Side string `json:"side,omitempty"` // from | to
+}
+
+type PRComment struct {
+	ID        int           `json:"id"`
+	Author    string        `json:"author"`
+	Body      string        `json:"body"`
+	CreatedOn string        `json:"created_on,omitempty"`
+	Inline    *InlineAnchor `json:"inline,omitempty"`
+}
+
+type Branch struct {
+	Name   string `json:"name"`
+	Target string `json:"target"` // head commit sha
+}
+
+type Commit struct {
+	SHA     string `json:"sha"`
+	Author  string `json:"author"`
+	Message string `json:"message"`
+	Date    string `json:"date,omitempty"`
+}
+
+type FileChange struct {
+	Path         string `json:"path"`
+	Status       string `json:"status"` // added | modified | removed | renamed
+	LinesAdded   int    `json:"lines_added"`
+	LinesRemoved int    `json:"lines_removed"`
+}
+
+type NewComment struct {
+	Body   string
+	Inline *InlineAnchor // nil => general comment
+}
+
+type NewPullRequest struct {
+	Title             string
+	Description       string
+	Source            string
+	Destination       string
+	Reviewers         []string
+	CloseSourceBranch bool
+}
+
+type PRListOptions struct {
+	State             string
+	SourceBranch      string
+	DestinationBranch string
+	Author            string
+	Limit             int
+}
+
+type MergeOptions struct {
+	Strategy          string // merge_commit | squash | fast_forward
+	Message           string
+	CloseSourceBranch bool
+}
+
+// BitbucketProvider is the deployment-agnostic surface the tool layer depends on.
+type BitbucketProvider interface {
+	GetPullRequest(ctx context.Context, repo RepoRef, id int) (*PullRequest, error)
+	ListPullRequests(ctx context.Context, repo RepoRef, opts PRListOptions) ([]PullRequest, error)
+	GetPRDiff(ctx context.Context, repo RepoRef, id int) (string, error)
+	ListPRFiles(ctx context.Context, repo RepoRef, id int) ([]FileChange, error)
+	ListPRComments(ctx context.Context, repo RepoRef, id int) ([]PRComment, error)
+	ListBranches(ctx context.Context, repo RepoRef, filter string, limit int) ([]Branch, error)
+	GetCommit(ctx context.Context, repo RepoRef, sha string) (*Commit, error)
+	GetFile(ctx context.Context, repo RepoRef, path, ref string) (string, error)
+
+	AddPRComment(ctx context.Context, repo RepoRef, id int, c NewComment) (*PRComment, error)
+	ApprovePR(ctx context.Context, repo RepoRef, id int) error
+	UnapprovePR(ctx context.Context, repo RepoRef, id int) error
+	DeclinePR(ctx context.Context, repo RepoRef, id int) error
+	MergePR(ctx context.Context, repo RepoRef, id int, opts MergeOptions) (*PullRequest, error)
+
+	CreatePR(ctx context.Context, repo RepoRef, in NewPullRequest) (*PullRequest, error)
+	CreateBranch(ctx context.Context, repo RepoRef, name, fromRef string) (*Branch, error)
+}
+
+// NewBitbucketProvider builds the provider matching cfg.BitbucketType.
+func NewBitbucketProvider(cfg *config.Config, hc *http.Client) (BitbucketProvider, error) {
+	rc, err := bitbucketRESTClient(cfg, hc)
+	if err != nil {
+		return nil, err
+	}
+	switch cfg.BitbucketType {
+	case "", "cloud":
+		return &cloudProvider{rc: rc}, nil
+	case "datacenter":
+		return &dcProvider{rc: rc}, nil // implemented in Phase 4
+	default:
+		return nil, fmt.Errorf("unknown bitbucket_type %q", cfg.BitbucketType)
+	}
+}
+
+func bitbucketRESTClient(cfg *config.Config, hc *http.Client) (*restClient, error) {
+	base := cfg.BitbucketURL
+	if cfg.BitbucketType == "" || cfg.BitbucketType == "cloud" {
+		if base == "" {
+			base = defaultCloudBaseURL
+		}
+	} else if base == "" {
+		return nil, fmt.Errorf("bitbucket_url is required for datacenter")
+	}
+	switch cfg.BitbucketAuthMode() {
+	case "basic":
+		return newRESTClient(base, cfg.BitbucketUsername, cfg.BitbucketAppPassword, hc), nil
+	case "bearer":
+		return newBearerRESTClient(base, cfg.BitbucketToken, hc), nil
+	default:
+		return nil, fmt.Errorf("bitbucket is not configured")
+	}
+}
+
+// pagedResponse is the shape of a Cloud paginated collection.
+type pagedResponse struct {
+	Values json.RawMessage `json:"values"`
+	Next   string          `json:"next"`
+}
+
+// followPaged GETs path and follows Cloud "next" links, appending each page's
+// raw values into out (a pointer to a slice). It stops at limit items (0 = all).
+func followPaged(ctx context.Context, rc *restClient, path string, query url.Values, limit int, appendPage func(json.RawMessage) (int, error)) error {
+	next := ""
+	total := 0
+	for {
+		var page pagedResponse
+		if next == "" {
+			if err := rc.do(ctx, http.MethodGet, path, query, nil, &page); err != nil {
+				return err
+			}
+		} else {
+			// next is an absolute URL; fetch it verbatim.
+			raw, _, err := rc.getRaw(ctx, http.MethodGet, next[len(rc.baseURL):], nil)
+			if err != nil {
+				return err
+			}
+			if err := json.Unmarshal(raw, &page); err != nil {
+				return err
+			}
+		}
+		n, err := appendPage(page.Values)
+		if err != nil {
+			return err
+		}
+		total += n
+		if page.Next == "" || (limit > 0 && total >= limit) {
+			return nil
+		}
+		next = page.Next
+	}
+}
+
+// cloudProvider implements BitbucketProvider against Bitbucket Cloud REST 2.0.
+type cloudProvider struct{ rc *restClient }
+
+// dcProvider is the Data Center implementation (Phase 4).
+type dcProvider struct{ rc *restClient }
+
+var _ BitbucketProvider = (*cloudProvider)(nil)
+var _ BitbucketProvider = (*dcProvider)(nil)
+
+// --- cloudProvider stubs (replaced incrementally in later tasks) ---
+
+func (p *cloudProvider) GetPullRequest(ctx context.Context, repo RepoRef, id int) (*PullRequest, error) {
+	return nil, fmt.Errorf("not implemented")
+}
+
+func (p *cloudProvider) ListPullRequests(ctx context.Context, repo RepoRef, opts PRListOptions) ([]PullRequest, error) {
+	return nil, fmt.Errorf("not implemented")
+}
+
+func (p *cloudProvider) GetPRDiff(ctx context.Context, repo RepoRef, id int) (string, error) {
+	return "", fmt.Errorf("not implemented")
+}
+
+func (p *cloudProvider) ListPRFiles(ctx context.Context, repo RepoRef, id int) ([]FileChange, error) {
+	return nil, fmt.Errorf("not implemented")
+}
+
+func (p *cloudProvider) ListPRComments(ctx context.Context, repo RepoRef, id int) ([]PRComment, error) {
+	return nil, fmt.Errorf("not implemented")
+}
+
+func (p *cloudProvider) ListBranches(ctx context.Context, repo RepoRef, filter string, limit int) ([]Branch, error) {
+	return nil, fmt.Errorf("not implemented")
+}
+
+func (p *cloudProvider) GetCommit(ctx context.Context, repo RepoRef, sha string) (*Commit, error) {
+	return nil, fmt.Errorf("not implemented")
+}
+
+func (p *cloudProvider) GetFile(ctx context.Context, repo RepoRef, path, ref string) (string, error) {
+	return "", fmt.Errorf("not implemented")
+}
+
+func (p *cloudProvider) AddPRComment(ctx context.Context, repo RepoRef, id int, c NewComment) (*PRComment, error) {
+	return nil, fmt.Errorf("not implemented")
+}
+
+func (p *cloudProvider) ApprovePR(ctx context.Context, repo RepoRef, id int) error {
+	return fmt.Errorf("not implemented")
+}
+
+func (p *cloudProvider) UnapprovePR(ctx context.Context, repo RepoRef, id int) error {
+	return fmt.Errorf("not implemented")
+}
+
+func (p *cloudProvider) DeclinePR(ctx context.Context, repo RepoRef, id int) error {
+	return fmt.Errorf("not implemented")
+}
+
+func (p *cloudProvider) MergePR(ctx context.Context, repo RepoRef, id int, opts MergeOptions) (*PullRequest, error) {
+	return nil, fmt.Errorf("not implemented")
+}
+
+func (p *cloudProvider) CreatePR(ctx context.Context, repo RepoRef, in NewPullRequest) (*PullRequest, error) {
+	return nil, fmt.Errorf("not implemented")
+}
+
+func (p *cloudProvider) CreateBranch(ctx context.Context, repo RepoRef, name, fromRef string) (*Branch, error) {
+	return nil, fmt.Errorf("not implemented")
+}
+
+// --- dcProvider stubs (implemented in Phase 4) ---
+
+func (p *dcProvider) GetPullRequest(ctx context.Context, repo RepoRef, id int) (*PullRequest, error) {
+	return nil, fmt.Errorf("not implemented")
+}
+
+func (p *dcProvider) ListPullRequests(ctx context.Context, repo RepoRef, opts PRListOptions) ([]PullRequest, error) {
+	return nil, fmt.Errorf("not implemented")
+}
+
+func (p *dcProvider) GetPRDiff(ctx context.Context, repo RepoRef, id int) (string, error) {
+	return "", fmt.Errorf("not implemented")
+}
+
+func (p *dcProvider) ListPRFiles(ctx context.Context, repo RepoRef, id int) ([]FileChange, error) {
+	return nil, fmt.Errorf("not implemented")
+}
+
+func (p *dcProvider) ListPRComments(ctx context.Context, repo RepoRef, id int) ([]PRComment, error) {
+	return nil, fmt.Errorf("not implemented")
+}
+
+func (p *dcProvider) ListBranches(ctx context.Context, repo RepoRef, filter string, limit int) ([]Branch, error) {
+	return nil, fmt.Errorf("not implemented")
+}
+
+func (p *dcProvider) GetCommit(ctx context.Context, repo RepoRef, sha string) (*Commit, error) {
+	return nil, fmt.Errorf("not implemented")
+}
+
+func (p *dcProvider) GetFile(ctx context.Context, repo RepoRef, path, ref string) (string, error) {
+	return "", fmt.Errorf("not implemented")
+}
+
+func (p *dcProvider) AddPRComment(ctx context.Context, repo RepoRef, id int, c NewComment) (*PRComment, error) {
+	return nil, fmt.Errorf("not implemented")
+}
+
+func (p *dcProvider) ApprovePR(ctx context.Context, repo RepoRef, id int) error {
+	return fmt.Errorf("not implemented")
+}
+
+func (p *dcProvider) UnapprovePR(ctx context.Context, repo RepoRef, id int) error {
+	return fmt.Errorf("not implemented")
+}
+
+func (p *dcProvider) DeclinePR(ctx context.Context, repo RepoRef, id int) error {
+	return fmt.Errorf("not implemented")
+}
+
+func (p *dcProvider) MergePR(ctx context.Context, repo RepoRef, id int, opts MergeOptions) (*PullRequest, error) {
+	return nil, fmt.Errorf("not implemented")
+}
+
+func (p *dcProvider) CreatePR(ctx context.Context, repo RepoRef, in NewPullRequest) (*PullRequest, error) {
+	return nil, fmt.Errorf("not implemented")
+}
+
+func (p *dcProvider) CreateBranch(ctx context.Context, repo RepoRef, name, fromRef string) (*Branch, error) {
+	return nil, fmt.Errorf("not implemented")
+}
