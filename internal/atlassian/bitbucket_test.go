@@ -449,6 +449,10 @@ func TestDCListPullRequests(t *testing.T) {
 	if !strings.Contains(cap.query, "state=OPEN") {
 		t.Errorf("query = %q", cap.query)
 	}
+	if !strings.Contains(cap.query, "at=refs%2Fheads%2Fdevelop") {
+		t.Errorf("query missing at=refs%%2Fheads%%2Fdevelop: %q", cap.query)
+	}
+	wantBearerAuth(t, cap.auth, "pat")
 	if len(prs) != 1 || prs[0].ID != 1 || prs[0].Source != "x" || prs[0].Destination != "develop" {
 		t.Errorf("prs = %+v", prs)
 	}
