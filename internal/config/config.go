@@ -6,8 +6,8 @@
 // override the file when set, so the server still works in a plain .mcp.json
 // "env" block.
 //
-// MVP scope: Atlassian Cloud + API-token (basic auth) only. Server/DC, PAT and
-// OAuth are intentionally out of scope and tracked as future work.
+// Supported services: Atlassian Cloud and Bitbucket (Cloud + Data Center) with
+// basic auth or bearer token; OAuth and other auth schemes are intentionally out of scope.
 package config
 
 import (
@@ -19,7 +19,7 @@ import (
 	"path/filepath"
 )
 
-// Config holds Cloud basic-auth credentials for Jira and Confluence.
+// Config holds basic-auth and bearer-token credentials for Jira, Confluence, and Bitbucket.
 type Config struct {
 	JiraURL            string `json:"jira_url"`
 	JiraUsername       string `json:"jira_username"`
