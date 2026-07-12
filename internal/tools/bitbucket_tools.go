@@ -61,3 +61,19 @@ func (s *Server) bitbucketGetPRDiff(ctx context.Context, _ *mcp.CallToolRequest,
 	}
 	return &mcp.CallToolResult{Content: []mcp.Content{&mcp.TextContent{Text: diff}}}, nil, nil
 }
+
+func (s *Server) bitbucketListPRFiles(ctx context.Context, _ *mcp.CallToolRequest, in bitbucketGetPRInput) (*mcp.CallToolResult, any, error) {
+	bb, cfg, err := s.bitbucket()
+	if err != nil {
+		return nil, nil, err
+	}
+	ref, err := repoRef(cfg, in.Workspace, in.RepoSlug)
+	if err != nil {
+		return nil, nil, err
+	}
+	files, err := bb.ListPRFiles(ctx, ref, in.PullRequestID)
+	if err != nil {
+		return nil, nil, err
+	}
+	return textResult(files)
+}

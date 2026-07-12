@@ -6,6 +6,7 @@ import (
 	"fmt"
 	"net/http"
 	"net/url"
+	"strings"
 
 	"github.com/grayjourney/atlassian-mcp/internal/config"
 )
@@ -174,9 +175,19 @@ func followPaged(ctx context.Context, rc *restClient, path string, query url.Val
 			if err := rc.do(ctx, http.MethodGet, path, query, nil, &page); err != nil {
 				return err
 			}
-		} else {
-			// next is an absolute URL; fetch it verbatim.
+		} else if strings.HasPrefix(next, rc.baseURL) {
+			// next is baseURL + path; strip the prefix and reuse do's path-based request.
 			raw, _, err := rc.getRaw(ctx, http.MethodGet, next[len(rc.baseURL):], nil)
+			if err != nil {
+				return err
+			}
+			if err := json.Unmarshal(raw, &page); err != nil {
+				return err
+			}
+		} else {
+			// next doesn't share our baseURL (proxy/redirect) — fetch it as an
+			// absolute URL rather than risk an out-of-range slice.
+			raw, _, err := rc.getBytes(ctx, next)
 			if err != nil {
 				return err
 			}
@@ -282,7 +293,30 @@ func (p *cloudProvider) GetPRDiff(ctx context.Context, repo RepoRef, id int) (st
 }
 
 func (p *cloudProvider) ListPRFiles(ctx context.Context, repo RepoRef, id int) ([]FileChange, error) {
-	return nil, fmt.Errorf("not implemented")
+	var out []FileChange
+	err := followPaged(ctx, p.rc, p.prPath(repo, id)+"/diffstat", nil, 0, func(raw json.RawMessage) (int, error) {
+		var page []struct {
+			Status       string `json:"status"`
+			LinesAdded   int    `json:"lines_added"`
+			LinesRemoved int    `json:"lines_removed"`
+			New          *struct{ Path string } `json:"new"`
+			Old          *struct{ Path string } `json:"old"`
+		}
+		if err := json.Unmarshal(raw, &page); err != nil {
+			return 0, err
+		}
+		for _, f := range page {
+			path := ""
+			if f.New != nil {
+				path = f.New.Path
+			} else if f.Old != nil {
+				path = f.Old.Path
+			}
+			out = append(out, FileChange{Path: path, Status: f.Status, LinesAdded: f.LinesAdded, LinesRemoved: f.LinesRemoved})
+		}
+		return len(page), nil
+	})
+	return out, err
 }
 
 func (p *cloudProvider) ListPRComments(ctx context.Context, repo RepoRef, id int) ([]PRComment, error) {

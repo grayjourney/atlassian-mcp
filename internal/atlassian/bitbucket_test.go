@@ -2,7 +2,10 @@ package atlassian
 
 import (
 	"context"
+	"fmt"
+	"io"
 	"net/http"
+	"net/http/httptest"
 	"testing"
 
 	"github.com/grayjourney/atlassian-mcp/internal/config"
@@ -53,6 +56,50 @@ func TestCloudGetPullRequest(t *testing.T) {
 	}
 	if pr.URL == "" {
 		t.Errorf("url empty")
+	}
+}
+
+func TestCloudListPRFiles(t *testing.T) {
+	cap := &capture{}
+	resp := `{"values":[{"status":"modified","lines_added":10,"lines_removed":2,"new":{"path":"a.go"}}],"next":""}`
+	srv := newServer(t, 200, resp, cap)
+	p := &cloudProvider{rc: newRESTClient(srv.URL, "u", "t", srv.Client())}
+	files, err := p.ListPRFiles(context.Background(), RepoRef{"ws", "repo"}, 7)
+	if err != nil {
+		t.Fatalf("ListPRFiles: %v", err)
+	}
+	if cap.path != "/repositories/ws/repo/pullrequests/7/diffstat" {
+		t.Errorf("path = %q", cap.path)
+	}
+	if len(files) != 1 || files[0].Path != "a.go" || files[0].LinesAdded != 10 || files[0].Status != "modified" {
+		t.Errorf("files = %+v", files)
+	}
+}
+
+// TestFollowPagedGuardsNonPrefixNext exercises followPaged's fallback when a
+// "next" link does not share the client's baseURL prefix (e.g. a proxy or
+// CDN redirect) — it must fetch the absolute URL instead of slicing it, which
+// would otherwise panic or produce a bogus path.
+func TestFollowPagedGuardsNonPrefixNext(t *testing.T) {
+	srv2 := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		w.Header().Set("Content-Type", "application/json")
+		_, _ = io.WriteString(w, `{"values":[{"status":"added","lines_added":1,"lines_removed":0,"new":{"path":"b.go"}}],"next":""}`)
+	}))
+	defer srv2.Close()
+
+	srv1 := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		w.Header().Set("Content-Type", "application/json")
+		_, _ = io.WriteString(w, fmt.Sprintf(`{"values":[{"status":"modified","lines_added":10,"lines_removed":2,"new":{"path":"a.go"}}],"next":%q}`, srv2.URL))
+	}))
+	defer srv1.Close()
+
+	p := &cloudProvider{rc: newRESTClient(srv1.URL, "u", "t", srv1.Client())}
+	files, err := p.ListPRFiles(context.Background(), RepoRef{"ws", "repo"}, 7)
+	if err != nil {
+		t.Fatalf("ListPRFiles: %v", err)
+	}
+	if len(files) != 2 || files[0].Path != "a.go" || files[1].Path != "b.go" {
+		t.Errorf("files = %+v, want 2 pages combined (a.go, b.go)", files)
 	}
 }
 

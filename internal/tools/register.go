@@ -293,4 +293,9 @@ func (s *Server) Register(srv *mcp.Server) {
 		Description: "Get the full unified diff for a Bitbucket pull request.",
 		Annotations: readOnly,
 	}, s.bitbucketGetPRDiff)
+	mcp.AddTool(srv, &mcp.Tool{
+		Name:        "bitbucket_list_pr_files",
+		Description: "List files changed in a Bitbucket PR with added/removed line counts.",
+		Annotations: readOnly,
+	}, s.bitbucketListPRFiles)
 }
