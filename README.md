@@ -398,7 +398,9 @@ covers PR read/review/create, branches, commits, and file content.
 
 Still not implemented (PRs welcome):
 
-- Server / Data Center, Personal Access Tokens, and OAuth 2.0
+- Jira/Confluence Server or Data Center, and Personal Access Tokens for Jira/Confluence
+  (Bitbucket already supports Data Center + Bearer/PAT auth, as noted above)
+- OAuth 2.0 (3LO) for any product
 - `READ_ONLY_MODE` to block write tools
 - **ProForma forms** — the Forms API lives on `api.atlassian.com` and requires
   OAuth/PAT bearer auth, so it can't work under the basic-auth model; it's gated

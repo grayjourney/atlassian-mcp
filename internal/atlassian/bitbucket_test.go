@@ -9,6 +9,7 @@ import (
 	"net/http/httptest"
 	"strings"
 	"testing"
+	"time"
 
 	"github.com/grayjourney/atlassian-mcp/internal/config"
 )
@@ -430,8 +431,9 @@ func TestDCGetCommit(t *testing.T) {
 	if cap.path != "/rest/api/1.0/projects/PROJ/repos/repo/commits/abc123" {
 		t.Errorf("path = %q", cap.path)
 	}
-	if c.SHA != "abc123" || c.Message != "fix" || c.Author != "Al" || c.Date != "1600000000000" {
-		t.Errorf("commit = %+v", c)
+	wantDate := time.UnixMilli(1600000000000).UTC().Format(time.RFC3339)
+	if c.SHA != "abc123" || c.Message != "fix" || c.Author != "Al" || c.Date != wantDate {
+		t.Errorf("commit = %+v, want Date = %q", c, wantDate)
 	}
 }
 
@@ -501,15 +503,17 @@ func TestDCListPRComments(t *testing.T) {
 		t.Fatalf("expected 2 comments (APPROVED skipped), got %d: %+v", len(comments), comments)
 	}
 	c0 := comments[0]
-	if c0.ID != 101 || c0.Author != "Bob" || c0.Body != "nit" || c0.CreatedOn != "1600000000000" {
-		t.Errorf("comment0 = %+v", c0)
+	wantCreated0 := time.UnixMilli(1600000000000).UTC().Format(time.RFC3339)
+	if c0.ID != 101 || c0.Author != "Bob" || c0.Body != "nit" || c0.CreatedOn != wantCreated0 {
+		t.Errorf("comment0 = %+v, want CreatedOn = %q", c0, wantCreated0)
 	}
 	if c0.Inline == nil || c0.Inline.Path != "src/a.go" || c0.Inline.Line != 12 || c0.Inline.Side != "to" {
 		t.Errorf("comment0.Inline = %+v", c0.Inline)
 	}
 	c1 := comments[1]
-	if c1.ID != 102 || c1.Author != "Alice" || c1.Body != "general comment" || c1.CreatedOn != "1600000001000" {
-		t.Errorf("comment1 = %+v", c1)
+	wantCreated1 := time.UnixMilli(1600000001000).UTC().Format(time.RFC3339)
+	if c1.ID != 102 || c1.Author != "Alice" || c1.Body != "general comment" || c1.CreatedOn != wantCreated1 {
+		t.Errorf("comment1 = %+v, want CreatedOn = %q", c1, wantCreated1)
 	}
 	if c1.Inline != nil {
 		t.Errorf("comment1.Inline should be nil, got %+v", c1.Inline)

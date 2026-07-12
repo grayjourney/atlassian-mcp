@@ -8,6 +8,7 @@ import (
 	"net/url"
 	"strconv"
 	"strings"
+	"time"
 
 	"github.com/grayjourney/atlassian-mcp/internal/config"
 )
@@ -30,7 +31,7 @@ type PullRequest struct {
 	Destination  string     `json:"destination"`
 	Author       string     `json:"author"`
 	Reviewers    []Reviewer `json:"reviewers,omitempty"`
-	CommentCount int        `json:"comment_count"`
+	CommentCount int        `json:"comment_count,omitempty"`
 	URL          string     `json:"url,omitempty"`
 	CreatedOn    string     `json:"created_on,omitempty"`
 	UpdatedOn    string     `json:"updated_on,omitempty"`
@@ -202,6 +203,11 @@ func followPaged(ctx context.Context, rc *restClient, path string, query url.Val
 		}
 		total += n
 		if page.Next == "" || (limit > 0 && total >= limit) {
+			return nil
+		}
+		if page.Next == next {
+			// Server returned the same "next" link again — the cursor isn't
+			// advancing, so stop rather than loop forever.
 			return nil
 		}
 		next = page.Next
@@ -575,6 +581,10 @@ func followDCPaged(ctx context.Context, rc *restClient, path string, query url.V
 		if page.IsLastPage || (limit > 0 && total >= limit) {
 			return nil
 		}
+		if page.NextPageStart <= start {
+			// Cursor did not advance — stop rather than loop forever.
+			return nil
+		}
 		start = page.NextPageStart
 	}
 }
@@ -743,7 +753,7 @@ func (p *dcProvider) ListPRComments(ctx context.Context, repo RepoRef, id int) (
 				ID:        a.Comment.ID,
 				Author:    a.Comment.Author.DisplayName,
 				Body:      a.Comment.Text,
-				CreatedOn: strconv.FormatInt(a.Comment.CreatedDate, 10),
+				CreatedOn: dcMillisToRFC3339(a.Comment.CreatedDate),
 			}
 			if a.CommentAnchor != nil {
 				side := ""
@@ -785,6 +795,15 @@ func (p *dcProvider) ListBranches(ctx context.Context, repo RepoRef, filter stri
 	return out, err
 }
 
+// dcMillisToRFC3339 converts Data Center epoch-millisecond timestamps to an
+// RFC-3339 UTC string, matching the ISO-8601 format Cloud returns. Returns "" for 0.
+func dcMillisToRFC3339(ms int64) string {
+	if ms == 0 {
+		return ""
+	}
+	return time.UnixMilli(ms).UTC().Format(time.RFC3339)
+}
+
 func (p *dcProvider) GetCommit(ctx context.Context, repo RepoRef, sha string) (*Commit, error) {
 	var raw struct {
 		ID      string `json:"id"`
@@ -803,7 +822,7 @@ func (p *dcProvider) GetCommit(ctx context.Context, repo RepoRef, sha string) (*
 		SHA:     raw.ID,
 		Author:  raw.Author.Name,
 		Message: raw.Message,
-		Date:    strconv.FormatInt(raw.AuthorTimestamp, 10),
+		Date:    dcMillisToRFC3339(raw.AuthorTimestamp),
 	}, nil
 }
 
