@@ -46,6 +46,13 @@ func wantBasicAuth(t *testing.T, got, user, token string) {
 	}
 }
 
+func wantBearerAuth(t *testing.T, got, token string) {
+	t.Helper()
+	if got != "Bearer "+token {
+		t.Errorf("auth header = %q, want Bearer %s", got, token)
+	}
+}
+
 func TestJiraSearch(t *testing.T) {
 	cap := &capture{}
 	resp := `{"issues":[{"id":"1","key":"PROJ-1","fields":{"summary":"hello"}}],"nextPageToken":"tok","isLast":false}`

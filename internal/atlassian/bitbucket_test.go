@@ -60,6 +60,35 @@ func TestCloudGetPullRequest(t *testing.T) {
 	}
 }
 
+func TestDCGetPullRequest(t *testing.T) {
+	cap := &capture{}
+	resp := `{"id":1251,"version":3,"title":"Add tokenization","description":"body","state":"OPEN",
+		"fromRef":{"displayId":"feature/x"},"toRef":{"displayId":"develop"},
+		"author":{"user":{"displayName":"Alice"}},
+		"reviewers":[{"approved":true,"status":"APPROVED","user":{"displayName":"Bob"}}],
+		"links":{"self":[{"href":"https://bb.example.com/projects/PROJ/repos/repo/pull-requests/1251"}]}}`
+	srv := newServer(t, 200, resp, cap)
+	p := &dcProvider{rc: newBearerRESTClient(srv.URL, "pat", srv.Client())}
+
+	pr, err := p.GetPullRequest(context.Background(), RepoRef{"PROJ", "repo"}, 1251)
+	if err != nil {
+		t.Fatalf("GetPullRequest: %v", err)
+	}
+	if cap.method != http.MethodGet || cap.path != "/rest/api/1.0/projects/PROJ/repos/repo/pull-requests/1251" {
+		t.Errorf("got %s %s", cap.method, cap.path)
+	}
+	wantBearerAuth(t, cap.auth, "pat")
+	if pr.ID != 1251 || pr.Source != "feature/x" || pr.Destination != "develop" || pr.Author != "Alice" {
+		t.Errorf("pr = %+v", pr)
+	}
+	if len(pr.Reviewers) != 1 || !pr.Reviewers[0].Approved || pr.Reviewers[0].Name != "Bob" {
+		t.Errorf("reviewers = %+v", pr.Reviewers)
+	}
+	if pr.URL == "" {
+		t.Errorf("url empty")
+	}
+}
+
 func TestCloudListPRFiles(t *testing.T) {
 	cap := &capture{}
 	resp := `{"values":[{"status":"modified","lines_added":10,"lines_removed":2,"new":{"path":"a.go"}}],"next":""}`

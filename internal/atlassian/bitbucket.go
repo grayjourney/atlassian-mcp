@@ -530,10 +530,114 @@ func (p *cloudProvider) CreateBranch(ctx context.Context, repo RepoRef, name, fr
 	return &Branch{Name: raw.Name, Target: raw.Target.Hash}, nil
 }
 
+const defaultDCAPIPrefix = "/rest/api/1.0"
+
+// dcPagedResponse is the shape of a Data Center paginated collection.
+type dcPagedResponse struct {
+	Values        json.RawMessage `json:"values"`
+	IsLastPage    bool            `json:"isLastPage"`
+	Start         int             `json:"start"`
+	Limit         int             `json:"limit"`
+	NextPageStart int             `json:"nextPageStart"`
+}
+
+// followDCPaged GETs path and follows Data Center start/isLastPage/nextPageStart
+// pagination, appending each page's raw values into out via appendPage. It stops
+// once the server reports isLastPage or the caller's limit cap (0 = all) is reached.
+func followDCPaged(ctx context.Context, rc *restClient, path string, query url.Values, limit int, appendPage func(json.RawMessage) (int, error)) error {
+	start := 0
+	total := 0
+	for {
+		q := url.Values{}
+		for k, v := range query {
+			q[k] = v
+		}
+		q.Set("start", fmt.Sprintf("%d", start))
+		if limit > 0 {
+			q.Set("limit", fmt.Sprintf("%d", limit))
+		}
+		var page dcPagedResponse
+		if err := rc.do(ctx, http.MethodGet, path, q, nil, &page); err != nil {
+			return err
+		}
+		n, err := appendPage(page.Values)
+		if err != nil {
+			return err
+		}
+		total += n
+		if page.IsLastPage || (limit > 0 && total >= limit) {
+			return nil
+		}
+		start = page.NextPageStart
+	}
+}
+
+// dcPR is the raw Data Center (REST 1.0) pull request shape.
+type dcPR struct {
+	ID          int    `json:"id"`
+	Version     int    `json:"version"`
+	Title       string `json:"title"`
+	Description string `json:"description"`
+	State       string `json:"state"`
+	FromRef     struct {
+		DisplayID string `json:"displayId"`
+	} `json:"fromRef"`
+	ToRef struct {
+		DisplayID string `json:"displayId"`
+	} `json:"toRef"`
+	Author struct {
+		User struct {
+			DisplayName string `json:"displayName"`
+		} `json:"user"`
+	} `json:"author"`
+	Reviewers []struct {
+		Approved bool   `json:"approved"`
+		Status   string `json:"status"`
+		User     struct {
+			DisplayName string `json:"displayName"`
+		} `json:"user"`
+	} `json:"reviewers"`
+	Links struct {
+		Self []struct {
+			Href string `json:"href"`
+		} `json:"self"`
+	} `json:"links"`
+}
+
+func (d dcPR) toPullRequest() *PullRequest {
+	pr := &PullRequest{
+		ID: d.ID, Title: d.Title, Description: d.Description, State: d.State,
+		Source: d.FromRef.DisplayID, Destination: d.ToRef.DisplayID,
+		Author: d.Author.User.DisplayName,
+	}
+	if len(d.Links.Self) > 0 {
+		pr.URL = d.Links.Self[0].Href
+	}
+	for _, r := range d.Reviewers {
+		status := "none"
+		switch r.Status {
+		case "APPROVED":
+			status = "approved"
+		case "NEEDS_WORK":
+			status = "changes_requested"
+		}
+		pr.Reviewers = append(pr.Reviewers, Reviewer{Name: r.User.DisplayName, Approved: r.Approved, Status: status})
+	}
+	return pr
+}
+
+func (p *dcProvider) prPath(repo RepoRef, id int) string {
+	return fmt.Sprintf("%s/projects/%s/repos/%s/pull-requests/%d", defaultDCAPIPrefix, repo.Namespace, repo.RepoSlug, id)
+}
+
 // --- dcProvider stubs (implemented in Phase 4) ---
 
 func (p *dcProvider) GetPullRequest(ctx context.Context, repo RepoRef, id int) (*PullRequest, error) {
-	return nil, fmt.Errorf("not implemented")
+	var raw dcPR
+	if err := p.rc.do(ctx, http.MethodGet, p.prPath(repo, id), nil, nil, &raw); err != nil {
+		return nil, err
+	}
+	return raw.toPullRequest(), nil
 }
 
 func (p *dcProvider) ListPullRequests(ctx context.Context, repo RepoRef, opts PRListOptions) ([]PullRequest, error) {
