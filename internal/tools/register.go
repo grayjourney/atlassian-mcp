@@ -281,4 +281,11 @@ func (s *Server) Register(srv *mcp.Server) {
 		Description: "Add a comment to a Confluence page. Body accepts Markdown.",
 		Annotations: write,
 	}, s.confluenceAddComment)
+
+	// Bitbucket
+	mcp.AddTool(srv, &mcp.Tool{
+		Name:        "bitbucket_get_pull_request",
+		Description: "Get a Bitbucket pull request's metadata: title, description, state, source/target branch, author, reviewers and approvals.",
+		Annotations: readOnly,
+	}, s.bitbucketGetPullRequest)
 }

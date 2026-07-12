@@ -207,8 +207,66 @@ var _ BitbucketProvider = (*dcProvider)(nil)
 
 // --- cloudProvider stubs (replaced incrementally in later tasks) ---
 
+type cloudPR struct {
+	ID          int    `json:"id"`
+	Title       string `json:"title"`
+	Description string `json:"description"`
+	State       string `json:"state"`
+	Source      struct {
+		Branch struct{ Name string } `json:"branch"`
+	} `json:"source"`
+	Destination struct {
+		Branch struct{ Name string } `json:"branch"`
+	} `json:"destination"`
+	Author       struct {
+		DisplayName string `json:"display_name"`
+	} `json:"author"`
+	CommentCount int `json:"comment_count"`
+	Participants []struct {
+		Role     string `json:"role"`
+		Approved bool   `json:"approved"`
+		State    string `json:"state"`
+		User     struct {
+			DisplayName string `json:"display_name"`
+		} `json:"user"`
+	} `json:"participants"`
+	Links struct {
+		HTML struct{ Href string } `json:"html"`
+	} `json:"links"`
+	CreatedOn string `json:"created_on"`
+	UpdatedOn string `json:"updated_on"`
+}
+
+func (c cloudPR) toPullRequest() *PullRequest {
+	pr := &PullRequest{
+		ID: c.ID, Title: c.Title, Description: c.Description, State: c.State,
+		Source: c.Source.Branch.Name, Destination: c.Destination.Branch.Name,
+		Author: c.Author.DisplayName, CommentCount: c.CommentCount,
+		URL: c.Links.HTML.Href, CreatedOn: c.CreatedOn, UpdatedOn: c.UpdatedOn,
+	}
+	for _, part := range c.Participants {
+		if part.Role != "REVIEWER" {
+			continue
+		}
+		status := "none"
+		if part.State != "" {
+			status = part.State
+		}
+		pr.Reviewers = append(pr.Reviewers, Reviewer{Name: part.User.DisplayName, Approved: part.Approved, Status: status})
+	}
+	return pr
+}
+
+func (p *cloudProvider) prPath(repo RepoRef, id int) string {
+	return fmt.Sprintf("/repositories/%s/%s/pullrequests/%d", repo.Namespace, repo.RepoSlug, id)
+}
+
 func (p *cloudProvider) GetPullRequest(ctx context.Context, repo RepoRef, id int) (*PullRequest, error) {
-	return nil, fmt.Errorf("not implemented")
+	var raw cloudPR
+	if err := p.rc.do(ctx, http.MethodGet, p.prPath(repo, id), nil, nil, &raw); err != nil {
+		return nil, err
+	}
+	return raw.toPullRequest(), nil
 }
 
 func (p *cloudProvider) ListPullRequests(ctx context.Context, repo RepoRef, opts PRListOptions) ([]PullRequest, error) {

@@ -1,10 +1,12 @@
 package tools
 
 import (
+	"context"
 	"fmt"
 
 	"github.com/grayjourney/atlassian-mcp/internal/atlassian"
 	"github.com/grayjourney/atlassian-mcp/internal/config"
+	"github.com/modelcontextprotocol/go-sdk/mcp"
 )
 
 // repoRef resolves the workspace/namespace (defaulting from config) and repo slug.
@@ -20,4 +22,26 @@ func repoRef(cfg *config.Config, workspace, repoSlug string) (atlassian.RepoRef,
 		return atlassian.RepoRef{}, fmt.Errorf("repo_slug is required")
 	}
 	return atlassian.RepoRef{Namespace: ns, RepoSlug: repoSlug}, nil
+}
+
+type bitbucketGetPRInput struct {
+	Workspace     string `json:"workspace,omitempty" jsonschema:"Bitbucket workspace; defaults to configured workspace"`
+	RepoSlug      string `json:"repo_slug" jsonschema:"repository slug, e.g. platform-svc-card-tokenization"`
+	PullRequestID int    `json:"pull_request_id" jsonschema:"the PR number, e.g. 1251"`
+}
+
+func (s *Server) bitbucketGetPullRequest(ctx context.Context, _ *mcp.CallToolRequest, in bitbucketGetPRInput) (*mcp.CallToolResult, any, error) {
+	bb, cfg, err := s.bitbucket()
+	if err != nil {
+		return nil, nil, err
+	}
+	ref, err := repoRef(cfg, in.Workspace, in.RepoSlug)
+	if err != nil {
+		return nil, nil, err
+	}
+	pr, err := bb.GetPullRequest(ctx, ref, in.PullRequestID)
+	if err != nil {
+		return nil, nil, err
+	}
+	return textResult(pr)
 }
