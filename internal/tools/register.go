@@ -338,4 +338,9 @@ func (s *Server) Register(srv *mcp.Server) {
 		Description: "Withdraw approval from a Bitbucket pull request.",
 		Annotations: write,
 	}, s.bitbucketUnapprovePR)
+	mcp.AddTool(srv, &mcp.Tool{
+		Name:        "bitbucket_decline_pr",
+		Description: "Decline a Bitbucket pull request.",
+		Annotations: destructive,
+	}, s.bitbucketDeclinePR)
 }

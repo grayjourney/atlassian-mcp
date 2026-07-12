@@ -471,7 +471,7 @@ func (p *cloudProvider) UnapprovePR(ctx context.Context, repo RepoRef, id int) e
 }
 
 func (p *cloudProvider) DeclinePR(ctx context.Context, repo RepoRef, id int) error {
-	return fmt.Errorf("not implemented")
+	return p.rc.do(ctx, http.MethodPost, p.prPath(repo, id)+"/decline", nil, nil, nil)
 }
 
 func (p *cloudProvider) MergePR(ctx context.Context, repo RepoRef, id int, opts MergeOptions) (*PullRequest, error) {

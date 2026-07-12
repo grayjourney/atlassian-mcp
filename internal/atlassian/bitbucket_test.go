@@ -265,3 +265,15 @@ func TestCloudApproveAndUnapprove(t *testing.T) {
 		t.Errorf("unapprove method = %s", cap.method)
 	}
 }
+
+func TestCloudDeclinePR(t *testing.T) {
+	cap := &capture{}
+	srv := newServer(t, 200, `{"state":"DECLINED"}`, cap)
+	p := &cloudProvider{rc: newRESTClient(srv.URL, "u", "t", srv.Client())}
+	if err := p.DeclinePR(context.Background(), RepoRef{"ws", "repo"}, 7); err != nil {
+		t.Fatalf("DeclinePR: %v", err)
+	}
+	if cap.method != http.MethodPost || cap.path != "/repositories/ws/repo/pullrequests/7/decline" {
+		t.Errorf("got %s %s", cap.method, cap.path)
+	}
+}
