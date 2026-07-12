@@ -493,7 +493,29 @@ func (p *cloudProvider) MergePR(ctx context.Context, repo RepoRef, id int, opts 
 }
 
 func (p *cloudProvider) CreatePR(ctx context.Context, repo RepoRef, in NewPullRequest) (*PullRequest, error) {
-	return nil, fmt.Errorf("not implemented")
+	body := map[string]any{
+		"title":       in.Title,
+		"source":      map[string]any{"branch": map[string]any{"name": in.Source}},
+		"destination": map[string]any{"branch": map[string]any{"name": in.Destination}},
+	}
+	if in.Description != "" {
+		body["description"] = in.Description
+	}
+	if in.CloseSourceBranch {
+		body["close_source_branch"] = true
+	}
+	if len(in.Reviewers) > 0 {
+		revs := make([]map[string]any, 0, len(in.Reviewers))
+		for _, r := range in.Reviewers {
+			revs = append(revs, map[string]any{"username": r})
+		}
+		body["reviewers"] = revs
+	}
+	var raw cloudPR
+	if err := p.rc.do(ctx, http.MethodPost, fmt.Sprintf("/repositories/%s/%s/pullrequests", repo.Namespace, repo.RepoSlug), nil, body, &raw); err != nil {
+		return nil, err
+	}
+	return raw.toPullRequest(), nil
 }
 
 func (p *cloudProvider) CreateBranch(ctx context.Context, repo RepoRef, name, fromRef string) (*Branch, error) {

@@ -296,3 +296,26 @@ func TestCloudMergePR(t *testing.T) {
 		t.Errorf("state = %q", pr.State)
 	}
 }
+
+func TestCloudCreatePR(t *testing.T) {
+	cap := &capture{}
+	srv := newServer(t, 201, `{"id":42,"title":"New","state":"OPEN","source":{"branch":{"name":"feature/x"}},"destination":{"branch":{"name":"develop"}},"author":{"display_name":"Me"}}`, cap)
+	p := &cloudProvider{rc: newRESTClient(srv.URL, "u", "t", srv.Client())}
+	pr, err := p.CreatePR(context.Background(), RepoRef{"ws", "repo"}, NewPullRequest{Title: "New", Source: "feature/x", Destination: "develop", Description: "desc"})
+	if err != nil {
+		t.Fatalf("CreatePR: %v", err)
+	}
+	if cap.method != http.MethodPost || cap.path != "/repositories/ws/repo/pullrequests" {
+		t.Errorf("got %s %s", cap.method, cap.path)
+	}
+	if cap.body["title"] != "New" {
+		t.Errorf("title = %v", cap.body["title"])
+	}
+	src := cap.body["source"].(map[string]any)["branch"].(map[string]any)
+	if src["name"] != "feature/x" {
+		t.Errorf("source = %v", src)
+	}
+	if pr.ID != 42 {
+		t.Errorf("id = %d", pr.ID)
+	}
+}

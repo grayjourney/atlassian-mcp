@@ -296,3 +296,37 @@ func (s *Server) bitbucketMergePR(ctx context.Context, _ *mcp.CallToolRequest, i
 	}
 	return textResult(pr)
 }
+
+type bitbucketCreatePRInput struct {
+	Workspace         string   `json:"workspace,omitempty" jsonschema:"workspace; defaults to configured"`
+	RepoSlug          string   `json:"repo_slug" jsonschema:"repository slug"`
+	Title             string   `json:"title" jsonschema:"PR title"`
+	SourceBranch      string   `json:"source_branch" jsonschema:"source branch name"`
+	DestinationBranch string   `json:"destination_branch" jsonschema:"target branch name"`
+	Description       string   `json:"description,omitempty" jsonschema:"PR description (Markdown)"`
+	Reviewers         []string `json:"reviewers,omitempty" jsonschema:"reviewer usernames"`
+	CloseSourceBranch bool     `json:"close_source_branch,omitempty" jsonschema:"delete source branch on merge"`
+}
+
+func (s *Server) bitbucketCreatePullRequest(ctx context.Context, _ *mcp.CallToolRequest, in bitbucketCreatePRInput) (*mcp.CallToolResult, any, error) {
+	bb, cfg, err := s.bitbucket()
+	if err != nil {
+		return nil, nil, err
+	}
+	ref, err := repoRef(cfg, in.Workspace, in.RepoSlug)
+	if err != nil {
+		return nil, nil, err
+	}
+	pr, err := bb.CreatePR(ctx, ref, atlassian.NewPullRequest{
+		Title:             in.Title,
+		Source:            in.SourceBranch,
+		Destination:       in.DestinationBranch,
+		Description:       in.Description,
+		Reviewers:         in.Reviewers,
+		CloseSourceBranch: in.CloseSourceBranch,
+	})
+	if err != nil {
+		return nil, nil, err
+	}
+	return textResult(pr)
+}
