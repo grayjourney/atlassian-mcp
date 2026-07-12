@@ -1,8 +1,8 @@
 {
   "name": "atlassian-mcp",
-  "version": "0.3.0",
-  "description": "Jira & Confluence tools for Claude Code, served by a local Go MCP server (Atlassian Cloud, API-token auth).",
+  "version": "0.4.0",
+  "description": "Jira, Confluence & Bitbucket tools for Claude Code, served by a local Go MCP server (Atlassian Cloud, API-token auth).",
   "author": { "name": "grayjourney" },
   "homepage": "https://github.com/grayjourney/atlassian-mcp",
-  "keywords": ["jira", "confluence", "atlassian", "mcp"]
+  "keywords": ["jira", "confluence", "bitbucket", "atlassian", "mcp"]
 }

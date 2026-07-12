@@ -3,6 +3,25 @@
 All notable changes to the Atlassian MCP server are documented here. This
 project adheres to [Semantic Versioning](https://semver.org/).
 
+## [0.4.0]
+
+### Added
+- **Bitbucket integration.** 15 new tools spanning both Bitbucket Cloud (REST
+  2.0) and Bitbucket Data Center (REST 1.0) behind a single provider
+  abstraction:
+  - **Read:** `bitbucket_get_pull_request`, `bitbucket_list_pull_requests`,
+    `bitbucket_get_pr_diff`, `bitbucket_list_pr_files`,
+    `bitbucket_list_pr_comments`, `bitbucket_list_branches`,
+    `bitbucket_get_commit`, `bitbucket_get_file`
+  - **Review:** `bitbucket_add_pr_comment` (general + inline),
+    `bitbucket_approve_pr`, `bitbucket_unapprove_pr`, and the destructive
+    `bitbucket_decline_pr` / `bitbucket_merge_pr`
+  - **Create:** `bitbucket_create_pull_request`, `bitbucket_create_branch`
+  - Auth via `BITBUCKET_TYPE` (`cloud`|`datacenter`), `BITBUCKET_URL`,
+    `BITBUCKET_WORKSPACE`, `BITBUCKET_USERNAME`, `BITBUCKET_APP_PASSWORD`,
+    `BITBUCKET_TOKEN`; resolves to Basic auth (username + app password) if set,
+    else Bearer (token).
+
 ## [0.3.0]
 
 ### Added / Changed
