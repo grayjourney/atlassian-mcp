@@ -152,6 +152,9 @@ However you run the server, it hosts a loopback-only dashboard at
 3. Save. The values are written to `~/.atlassian-mcp/config.json` (`0600`) and
    picked up immediately — no restart needed.
 
+Using Bitbucket too? See [Bitbucket authentication](#bitbucket-authentication)
+below for how to create and configure its credentials.
+
 ### Alternative: environment variables
 
 If you'd rather not use the dashboard, set these in the MCP server's `env` block
@@ -198,6 +201,92 @@ Auth auto-resolves at startup: if `BITBUCKET_USERNAME` + `BITBUCKET_APP_PASSWORD
 are both set, the server uses Basic auth; otherwise, if `BITBUCKET_TOKEN` is set,
 it uses Bearer auth.
 
+## Bitbucket authentication
+
+The server picks an auth mode automatically from whichever `BITBUCKET_*`
+variables are set: **Basic** when both `BITBUCKET_USERNAME` and
+`BITBUCKET_APP_PASSWORD` are present, otherwise **Bearer** when
+`BITBUCKET_TOKEN` is present. `BITBUCKET_WORKSPACE` is the Cloud workspace
+slug or the Data Center default project key. `BITBUCKET_TYPE` selects
+`cloud` (default) or `datacenter`; `BITBUCKET_URL` is optional for Cloud
+(defaults to `https://api.bitbucket.org/2.0`) and **required** for Data
+Center (your server's base URL). This section walks through creating a
+credential for each case.
+
+### Bitbucket Cloud
+
+Pick one of three credential types:
+
+- **API token (recommended)** — create at
+  <https://id.atlassian.com/manage-profile/security/api-tokens>, the same
+  page used for Jira/Confluence. Bitbucket Cloud is deprecating app
+  passwords in favor of API tokens; both are sent the same way, as HTTP
+  Basic `email:secret`. Set:
+  - `BITBUCKET_USERNAME` = your Atlassian account email
+  - `BITBUCKET_APP_PASSWORD` = the API token
+- **App password (legacy)** — create at Bitbucket → **Personal settings** →
+  **App passwords**, with scopes: **Repositories** (Read; add Write if you
+  want merge/decline/create-PR), **Pull requests** (Read + Write). Set:
+  - `BITBUCKET_USERNAME` = your Bitbucket username
+  - `BITBUCKET_APP_PASSWORD` = the app password
+- **Access token (Bearer)** — a workspace, repository, or project **Access
+  Token** from Bitbucket settings. Set:
+  - `BITBUCKET_TOKEN` = the access token
+  - leave `BITBUCKET_USERNAME` / `BITBUCKET_APP_PASSWORD` unset so Bearer
+    is selected
+
+Minimal Cloud env block (API token or app password — same shape either way):
+
+```json
+{
+  "BITBUCKET_WORKSPACE": "your-workspace",
+  "BITBUCKET_USERNAME": "your.email@company.com",
+  "BITBUCKET_APP_PASSWORD": "your_api_token_or_app_password"
+}
+```
+
+### Bitbucket Data Center / Server
+
+Create an **HTTP access token** (Personal Access Token) at Bitbucket →
+**Manage account** → **HTTP access tokens** (or a project/repo-scoped
+token), granting PR read/write and repo read/write permissions as needed.
+Set `BITBUCKET_TYPE=datacenter`, and:
+
+```json
+{
+  "BITBUCKET_TYPE": "datacenter",
+  "BITBUCKET_URL": "https://bitbucket.your-company.com",
+  "BITBUCKET_WORKSPACE": "PROJECTKEY",
+  "BITBUCKET_TOKEN": "your_http_access_token"
+}
+```
+
+`BITBUCKET_URL` is the server's base URL only — no `/rest/...` suffix, the
+provider appends the REST 1.0 path itself. Data Center also accepts Basic
+auth if you'd rather not use a PAT: set `BITBUCKET_USERNAME` (your Bitbucket
+username) + `BITBUCKET_APP_PASSWORD` (your HTTP access password) instead of
+`BITBUCKET_TOKEN`.
+
+### Scopes vs. tools
+
+- Read-only tools (`bitbucket_get_pull_request`, `bitbucket_list_pull_requests`,
+  `bitbucket_get_pr_diff`, `bitbucket_list_pr_files`, `bitbucket_list_pr_comments`,
+  `bitbucket_list_branches`, `bitbucket_get_commit`, `bitbucket_get_file`) need
+  repo + PR **read**.
+- `bitbucket_add_pr_comment`, `bitbucket_approve_pr` / `bitbucket_unapprove_pr`,
+  `bitbucket_create_pull_request`, `bitbucket_create_branch` need PR/repo
+  **write**.
+- `bitbucket_decline_pr` and `bitbucket_merge_pr` are destructive and need PR
+  **write** on the target repo too.
+
+### Verify it works
+
+After setting the env vars, ask your agent something like *"get Bitbucket
+pull request 1 in repo &lt;repo-slug&gt;"* — this exercises
+`bitbucket_get_pull_request`. A `401` means the credential is wrong or
+missing; a `403` means the credential is valid but lacks the required scope
+(see the mapping above).
+
 ## Using with Claude Code
 
 ## 1. Install the binary
@@ -218,7 +307,7 @@ This drops `atlassian-mcp` in `$(go env GOPATH)/bin` (here:
 
 ```bash
 command -v atlassian-mcp   # -> ~/go/bin/atlassian-mcp
-atlassian-mcp --version    # -> 0.1.0
+atlassian-mcp --version    # -> 0.4.0
 ```
 
 If `command -v` finds nothing, add `~/go/bin` to your `PATH` in `~/.zshrc`.
@@ -227,6 +316,8 @@ If `command -v` finds nothing, add `~/go/bin` to your `PATH` in `~/.zshrc`.
 
 You need an Atlassian API token (the same token works for Jira and Confluence):
 create one at <https://id.atlassian.com/manage-profile/security/api-tokens>.
+Setting up Bitbucket instead (or as well)? Jump to
+[Bitbucket authentication](#bitbucket-authentication).
 
 There are three ways to feed credentials to the server — pick **one**.
 
