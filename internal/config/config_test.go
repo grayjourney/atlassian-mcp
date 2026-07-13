@@ -136,12 +136,38 @@ func TestSaveToRoundTripAndPerms(t *testing.T) {
 	}
 }
 
+func TestBitbucketConfiguredAndAuthMode(t *testing.T) {
+	basic := &Config{BitbucketWorkspace: "ws", BitbucketUsername: "u@x", BitbucketAppPassword: "app"}
+	if !basic.BitbucketConfigured() || basic.BitbucketAuthMode() != "basic" {
+		t.Errorf("basic: configured=%v mode=%q", basic.BitbucketConfigured(), basic.BitbucketAuthMode())
+	}
+	bearer := &Config{BitbucketWorkspace: "ws", BitbucketToken: "pat"}
+	if !bearer.BitbucketConfigured() || bearer.BitbucketAuthMode() != "bearer" {
+		t.Errorf("bearer: configured=%v mode=%q", bearer.BitbucketConfigured(), bearer.BitbucketAuthMode())
+	}
+	none := &Config{BitbucketWorkspace: "ws"}
+	if none.BitbucketConfigured() || none.BitbucketAuthMode() != "" {
+		t.Errorf("none: configured=%v mode=%q", none.BitbucketConfigured(), none.BitbucketAuthMode())
+	}
+}
+
+func TestBitbucketEnvOverride(t *testing.T) {
+	t.Setenv("BITBUCKET_WORKSPACE", "matchmove")
+	t.Setenv("BITBUCKET_TOKEN", "tok")
+	c := &Config{}
+	c.applyEnv()
+	if c.BitbucketWorkspace != "matchmove" || c.BitbucketToken != "tok" {
+		t.Errorf("env not applied: %+v", c)
+	}
+}
+
 // clearAtlassianEnv ensures env overrides don't leak between tests.
 func clearAtlassianEnv(t *testing.T) {
 	t.Helper()
 	for _, k := range []string{
 		"JIRA_URL", "JIRA_USERNAME", "JIRA_API_TOKEN",
 		"CONFLUENCE_URL", "CONFLUENCE_USERNAME", "CONFLUENCE_API_TOKEN",
+		"BITBUCKET_TYPE", "BITBUCKET_URL", "BITBUCKET_WORKSPACE", "BITBUCKET_USERNAME", "BITBUCKET_APP_PASSWORD", "BITBUCKET_TOKEN",
 	} {
 		t.Setenv(k, "")
 	}

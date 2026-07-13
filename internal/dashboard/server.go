@@ -71,6 +71,7 @@ func (d *Dashboard) handleHealth(w http.ResponseWriter, _ *http.Request) {
 		"configured": cfg.IsConfigured(),
 		"jira":       cfg.JiraConfigured(),
 		"confluence": cfg.ConfluenceConfigured(),
+		"bitbucket":  cfg.BitbucketConfigured(),
 	})
 }
 
@@ -96,6 +97,7 @@ func (d *Dashboard) handleConfig(w http.ResponseWriter, r *http.Request) {
 			"configured": incoming.IsConfigured(),
 			"jira":       incoming.JiraConfigured(),
 			"confluence": incoming.ConfluenceConfigured(),
+			"bitbucket":  incoming.BitbucketConfigured(),
 		})
 	default:
 		w.Header().Set("Allow", "GET, POST")

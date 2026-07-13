@@ -57,6 +57,18 @@ func (s *Server) confluence() (*atlassian.ConfluenceClient, *config.Config, erro
 	return atlassian.NewConfluenceClient(cfg.ConfluenceURL, cfg.ConfluenceUsername, cfg.ConfluenceAPIToken, s.httpClient), cfg, nil
 }
 
+func (s *Server) bitbucket() (atlassian.BitbucketProvider, *config.Config, error) {
+	cfg := s.cfg()
+	if !cfg.BitbucketConfigured() {
+		return nil, nil, s.notConfigured("Bitbucket")
+	}
+	p, err := atlassian.NewBitbucketProvider(cfg, s.httpClient)
+	if err != nil {
+		return nil, nil, err
+	}
+	return p, cfg, nil
+}
+
 // textResult wraps a value as a pretty-printed JSON text result. Out is typed
 // as any so the SDK skips output-schema inference and returns our text as-is.
 func textResult(v any) (*mcp.CallToolResult, any, error) {

@@ -15,7 +15,7 @@
   fieldset { border: 1px solid #ccc; border-radius: 8px; margin: 1rem 0; padding: 1rem; }
   legend { font-weight: 600; padding: 0 .4rem; }
   label { display: block; margin: .6rem 0 .2rem; font-size: .9rem; }
-  input { width: 100%; padding: .5rem; border: 1px solid #aaa; border-radius: 6px;
+  input, select { width: 100%; padding: .5rem; border: 1px solid #aaa; border-radius: 6px;
           box-sizing: border-box; font-size: .95rem; }
   button { margin-top: 1rem; padding: .6rem 1.2rem; border: 0; border-radius: 6px;
            background: #0052cc; color: #fff; font-size: 1rem; cursor: pointer; }
@@ -61,6 +61,25 @@
       <input name="confluence_api_token" type="password" placeholder="paste token" />
     </fieldset>
 
+    <fieldset>
+      <legend>Bitbucket</legend>
+      <label>Workspace / project key</label>
+      <input name="bitbucket_workspace" placeholder="my-workspace" />
+      <label>Deployment type</label>
+      <select name="bitbucket_type">
+        <option value="cloud">Cloud</option>
+        <option value="datacenter">Data Center</option>
+      </select>
+      <label>Bitbucket URL <span class="hint">(optional for Cloud; required for Data Center)</span></label>
+      <input name="bitbucket_url" placeholder="https://api.bitbucket.org/2.0" />
+      <label>Username / email</label>
+      <input name="bitbucket_username" placeholder="you@company.com" />
+      <label>App password / API token</label>
+      <input name="bitbucket_app_password" type="password" placeholder="paste app password or token" />
+      <label>Access token (PAT) <span class="hint">(alternative to username + app password)</span></label>
+      <input name="bitbucket_token" type="password" placeholder="paste personal access token" />
+    </fieldset>
+
     <button type="submit">Save configuration</button>
   </form>
 
@@ -74,6 +93,7 @@
         statusEl.textContent =
           "Configured ✓  (Jira: " + (h.jira ? "yes" : "no") +
           ", Confluence: " + (h.confluence ? "yes" : "no") +
+          ", Bitbucket: " + (h.bitbucket ? "yes" : "no") +
           "). You can close this tab and use the tools in Claude Code.";
       } else {
         statusEl.className = "status warn";

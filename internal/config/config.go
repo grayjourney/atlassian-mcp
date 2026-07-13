@@ -6,8 +6,8 @@
 // override the file when set, so the server still works in a plain .mcp.json
 // "env" block.
 //
-// MVP scope: Atlassian Cloud + API-token (basic auth) only. Server/DC, PAT and
-// OAuth are intentionally out of scope and tracked as future work.
+// Supported services: Atlassian Cloud and Bitbucket (Cloud + Data Center) with
+// basic auth or bearer token; OAuth and other auth schemes are intentionally out of scope.
 package config
 
 import (
@@ -19,7 +19,7 @@ import (
 	"path/filepath"
 )
 
-// Config holds Cloud basic-auth credentials for Jira and Confluence.
+// Config holds basic-auth and bearer-token credentials for Jira, Confluence, and Bitbucket.
 type Config struct {
 	JiraURL            string `json:"jira_url"`
 	JiraUsername       string `json:"jira_username"`
@@ -27,6 +27,13 @@ type Config struct {
 	ConfluenceURL      string `json:"confluence_url"`
 	ConfluenceUsername string `json:"confluence_username"`
 	ConfluenceAPIToken string `json:"confluence_api_token"`
+
+	BitbucketType        string `json:"bitbucket_type"`         // "cloud" (default) | "datacenter"
+	BitbucketURL         string `json:"bitbucket_url"`          // Cloud default https://api.bitbucket.org/2.0; required for DC
+	BitbucketWorkspace   string `json:"bitbucket_workspace"`    // default namespace (workspace / project key)
+	BitbucketUsername    string `json:"bitbucket_username"`     // Basic auth user (email)
+	BitbucketAppPassword string `json:"bitbucket_app_password"` // app password or API token (Basic)
+	BitbucketToken       string `json:"bitbucket_token"`        // Bearer token (Cloud access token / DC PAT)
 }
 
 // Path returns the config file location. It honors ATLASSIAN_MCP_CONFIG for
@@ -86,6 +93,12 @@ func (c *Config) applyEnv() {
 	overlay(&c.ConfluenceURL, "CONFLUENCE_URL")
 	overlay(&c.ConfluenceUsername, "CONFLUENCE_USERNAME")
 	overlay(&c.ConfluenceAPIToken, "CONFLUENCE_API_TOKEN")
+	overlay(&c.BitbucketType, "BITBUCKET_TYPE")
+	overlay(&c.BitbucketURL, "BITBUCKET_URL")
+	overlay(&c.BitbucketWorkspace, "BITBUCKET_WORKSPACE")
+	overlay(&c.BitbucketUsername, "BITBUCKET_USERNAME")
+	overlay(&c.BitbucketAppPassword, "BITBUCKET_APP_PASSWORD")
+	overlay(&c.BitbucketToken, "BITBUCKET_TOKEN")
 }
 
 // Save writes the config to the default Path.
@@ -123,7 +136,25 @@ func (c *Config) ConfluenceConfigured() bool {
 	return c.ConfluenceURL != "" && c.ConfluenceUsername != "" && c.ConfluenceAPIToken != ""
 }
 
+// BitbucketAuthMode returns "basic" (username+app password), "bearer" (token),
+// or "" when no complete credential set is present.
+func (c *Config) BitbucketAuthMode() string {
+	switch {
+	case c.BitbucketUsername != "" && c.BitbucketAppPassword != "":
+		return "basic"
+	case c.BitbucketToken != "":
+		return "bearer"
+	default:
+		return ""
+	}
+}
+
+// BitbucketConfigured reports whether a namespace and one credential set exist.
+func (c *Config) BitbucketConfigured() bool {
+	return c.BitbucketWorkspace != "" && c.BitbucketAuthMode() != ""
+}
+
 // IsConfigured reports whether at least one service is usable.
 func (c *Config) IsConfigured() bool {
-	return c.JiraConfigured() || c.ConfluenceConfigured()
+	return c.JiraConfigured() || c.ConfluenceConfigured() || c.BitbucketConfigured()
 }

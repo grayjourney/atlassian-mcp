@@ -1,8 +1,8 @@
 # atlassian-mcp
 
 A small [MCP](https://modelcontextprotocol.io) server, written in Go, that gives
-Claude Code (or any MCP client) tools to work with **Jira** and **Confluence** on
-**Atlassian Cloud**. Inspired by the Python
+Claude Code (or any MCP client) tools to work with **Jira**, **Confluence**, and
+**Bitbucket** (Cloud & Data Center). Inspired by the Python
 [`mcp-atlassian`](https://github.com/sooperset/mcp-atlassian) project, scoped down
 to a focused MVP.
 
@@ -92,6 +92,25 @@ no hand-editing of config files required.
 | `confluence_update_page` | update pages |
 | `confluence_add_comment` | add comments |
 
+**Bitbucket** — pull requests, diffs, comments (Cloud & Data Center):
+
+| Tool | What it does |
+| --- | --- |
+| `bitbucket_get_pull_request` | full PR details (title, description, state, reviewers, source/dest branches) |
+| `bitbucket_list_pull_requests` | list/search PRs on a repo, optionally by state |
+| `bitbucket_get_pr_diff` | unified diff of a PR |
+| `bitbucket_list_pr_files` | files changed in a PR (added/modified/removed, line counts) |
+| `bitbucket_list_pr_comments` | a PR's general + inline comments |
+| `bitbucket_add_pr_comment` | add a general or inline (file/line) comment to a PR |
+| `bitbucket_approve_pr` / `bitbucket_unapprove_pr` | approve / remove your approval from a PR |
+| `bitbucket_decline_pr` | decline a PR (destructive) |
+| `bitbucket_merge_pr` | merge a PR (destructive) |
+| `bitbucket_create_pull_request` | open a new PR between branches |
+| `bitbucket_list_branches` | list a repo's branches |
+| `bitbucket_create_branch` | create a branch from a ref |
+| `bitbucket_get_commit` | commit details (message, author, date, parents) |
+| `bitbucket_get_file` | read a file's content at a ref |
+
 Page/issue bodies accept **Markdown** on input (converted to Jira ADF / Confluence
 storage XHTML) and are returned as plain text on read. Markdown support is
 rich: headings, paragraphs, **bold**/*italic*/`code`/~~strike~~/links, bullet,
@@ -149,12 +168,35 @@ If you'd rather not use the dashboard, set these in the MCP server's `env` block
         "JIRA_API_TOKEN": "your_api_token",
         "CONFLUENCE_URL": "https://your-company.atlassian.net/wiki",
         "CONFLUENCE_USERNAME": "your.email@company.com",
-        "CONFLUENCE_API_TOKEN": "your_api_token"
+        "CONFLUENCE_API_TOKEN": "your_api_token",
+        "BITBUCKET_TYPE": "cloud",
+        "BITBUCKET_URL": "https://bitbucket.org",
+        "BITBUCKET_WORKSPACE": "your-workspace",
+        "BITBUCKET_USERNAME": "your.email@company.com",
+        "BITBUCKET_APP_PASSWORD": "your_app_password"
       }
     }
   }
 }
 ```
+
+### Bitbucket environment variables
+
+Bitbucket has its own set of `BITBUCKET_*` variables, since it's a separate
+product with its own auth model:
+
+| Variable | Purpose |
+| --- | --- |
+| `BITBUCKET_TYPE` | `cloud` (bitbucket.org) or `datacenter` (self-hosted); selects the REST 2.0 vs. REST 1.0 provider |
+| `BITBUCKET_URL` | base URL — `https://bitbucket.org` for Cloud, your server URL for Data Center |
+| `BITBUCKET_WORKSPACE` | Cloud workspace slug (not used for Data Center, which addresses repos by project key) |
+| `BITBUCKET_USERNAME` | username, paired with `BITBUCKET_APP_PASSWORD` for Basic auth |
+| `BITBUCKET_APP_PASSWORD` | Cloud app password (or Data Center HTTP access password) for Basic auth |
+| `BITBUCKET_TOKEN` | a personal/repository access token, used for Bearer auth |
+
+Auth auto-resolves at startup: if `BITBUCKET_USERNAME` + `BITBUCKET_APP_PASSWORD`
+are both set, the server uses Basic auth; otherwise, if `BITBUCKET_TOKEN` is set,
+it uses Bearer auth.
 
 ## Using with Claude Code
 
@@ -336,9 +378,9 @@ claude mcp list
 ```
 cmd/atlassian-mcp   entrypoint (stdio MCP + dashboard goroutine)
 internal/config     config file + env-override loading
-internal/atlassian  REST client (Jira v3, Confluence v1)
+internal/atlassian  REST client (Jira v3, Confluence v1, Bitbucket Cloud v2 & Data Center v1)
 internal/content    Markdown ↔ ADF / storage XHTML conversion
-internal/tools      the MCP tools (42 Jira + 5 Confluence)
+internal/tools      the MCP tools (42 Jira + 5 Confluence + 15 Bitbucket)
 internal/dashboard  loopback setup UI
 plugin/             Claude Code plugin (manifest, .mcp.json, SessionStart hook)
 docs/               implementation plan
@@ -347,14 +389,18 @@ tickets-details/    ticket write-up
 
 ## Scope & future work
 
-Auth is **Atlassian Cloud + API-token (basic auth)** only. The Jira tool surface
-now spans issues/fields, comments/worklog/watchers, attachments, agile
-(boards/sprints), projects/versions/components/links, reporting, and service
-management + development info.
+Jira & Confluence auth is **Atlassian Cloud + API-token (basic auth)** only. The
+Jira tool surface spans issues/fields, comments/worklog/watchers, attachments,
+agile (boards/sprints), projects/versions/components/links, reporting, and
+service management + development info. Bitbucket supports **both Cloud and
+Data Center**, with Basic (app password) or Bearer (access token) auth, and
+covers PR read/review/create, branches, commits, and file content.
 
 Still not implemented (PRs welcome):
 
-- Server / Data Center, Personal Access Tokens, and OAuth 2.0
+- Jira/Confluence Server or Data Center, and Personal Access Tokens for Jira/Confluence
+  (Bitbucket already supports Data Center + Bearer/PAT auth, as noted above)
+- OAuth 2.0 (3LO) for any product
 - `READ_ONLY_MODE` to block write tools
 - **ProForma forms** — the Forms API lives on `api.atlassian.com` and requires
   OAuth/PAT bearer auth, so it can't work under the basic-auth model; it's gated

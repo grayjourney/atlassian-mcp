@@ -97,6 +97,46 @@ func (c *restClient) do(ctx context.Context, method, path string, query url.Valu
 	return nil
 }
 
+// newBearerRESTClient builds a client that authenticates with a Bearer token
+// (Bitbucket Data Center PAT, or a Cloud access token).
+func newBearerRESTClient(baseURL, token string, hc *http.Client) *restClient {
+	if hc == nil {
+		hc = &http.Client{Timeout: 75 * time.Second}
+	}
+	return &restClient{
+		baseURL:    strings.TrimRight(baseURL, "/"),
+		authHeader: "Bearer " + token,
+		httpClient: hc,
+	}
+}
+
+// getRaw executes method against path (joined onto baseURL) with optional query,
+// returning the raw response body and Content-Type without JSON decoding. Used
+// for endpoints that return text/plain (PR unified diff, raw file contents).
+func (c *restClient) getRaw(ctx context.Context, method, path string, query url.Values) ([]byte, string, error) {
+	u := c.baseURL + path
+	if len(query) > 0 {
+		u += "?" + query.Encode()
+	}
+	req, err := http.NewRequestWithContext(ctx, method, u, nil)
+	if err != nil {
+		return nil, "", fmt.Errorf("build request: %w", err)
+	}
+	req.Header.Set("Authorization", c.authHeader)
+
+	resp, err := c.httpClient.Do(req)
+	if err != nil {
+		return nil, "", fmt.Errorf("%s %s: %w", method, path, err)
+	}
+	defer resp.Body.Close()
+
+	raw, _ := io.ReadAll(resp.Body)
+	if resp.StatusCode < 200 || resp.StatusCode >= 300 {
+		return nil, "", &APIError{StatusCode: resp.StatusCode, Status: resp.Status, Body: string(raw)}
+	}
+	return raw, resp.Header.Get("Content-Type"), nil
+}
+
 // getBytes GETs an absolute URL with auth and returns the raw body and its
 // Content-Type. Used for binary downloads (attachments) where the API hands
 // back a full content URL rather than a path.

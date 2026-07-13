@@ -281,4 +281,81 @@ func (s *Server) Register(srv *mcp.Server) {
 		Description: "Add a comment to a Confluence page. Body accepts Markdown.",
 		Annotations: write,
 	}, s.confluenceAddComment)
+
+	// Bitbucket
+	mcp.AddTool(srv, &mcp.Tool{
+		Name:        "bitbucket_get_pull_request",
+		Description: "Get a Bitbucket pull request's metadata: title, description, state, source/target branch, author, reviewers and approvals.",
+		Annotations: readOnly,
+	}, s.bitbucketGetPullRequest)
+	mcp.AddTool(srv, &mcp.Tool{
+		Name:        "bitbucket_get_pr_diff",
+		Description: "Get the full unified diff for a Bitbucket pull request.",
+		Annotations: readOnly,
+	}, s.bitbucketGetPRDiff)
+	mcp.AddTool(srv, &mcp.Tool{
+		Name:        "bitbucket_list_pr_files",
+		Description: "List files changed in a Bitbucket PR with added/removed line counts.",
+		Annotations: readOnly,
+	}, s.bitbucketListPRFiles)
+	mcp.AddTool(srv, &mcp.Tool{
+		Name:        "bitbucket_list_pr_comments",
+		Description: "List general and inline comments on a Bitbucket PR.",
+		Annotations: readOnly,
+	}, s.bitbucketListPRComments)
+	mcp.AddTool(srv, &mcp.Tool{
+		Name:        "bitbucket_list_pull_requests",
+		Description: "List Bitbucket pull requests with optional filters (state, source/destination branch, author).",
+		Annotations: readOnly,
+	}, s.bitbucketListPullRequests)
+	mcp.AddTool(srv, &mcp.Tool{
+		Name:        "bitbucket_list_branches",
+		Description: "List Bitbucket repository branches with optional name filter and limit.",
+		Annotations: readOnly,
+	}, s.bitbucketListBranches)
+	mcp.AddTool(srv, &mcp.Tool{
+		Name:        "bitbucket_get_commit",
+		Description: "Get a Bitbucket commit's metadata: author, message, date, and SHA.",
+		Annotations: readOnly,
+	}, s.bitbucketGetCommit)
+	mcp.AddTool(srv, &mcp.Tool{
+		Name:        "bitbucket_get_file",
+		Description: "Get the raw content of a file in a Bitbucket repository by path and ref (branch or commit).",
+		Annotations: readOnly,
+	}, s.bitbucketGetFile)
+	mcp.AddTool(srv, &mcp.Tool{
+		Name:        "bitbucket_add_pr_comment",
+		Description: "Add a general or inline comment to a Bitbucket pull request. Body accepts Markdown.",
+		Annotations: write,
+	}, s.bitbucketAddPRComment)
+	mcp.AddTool(srv, &mcp.Tool{
+		Name:        "bitbucket_approve_pr",
+		Description: "Approve a Bitbucket pull request.",
+		Annotations: write,
+	}, s.bitbucketApprovePR)
+	mcp.AddTool(srv, &mcp.Tool{
+		Name:        "bitbucket_unapprove_pr",
+		Description: "Withdraw approval from a Bitbucket pull request.",
+		Annotations: write,
+	}, s.bitbucketUnapprovePR)
+	mcp.AddTool(srv, &mcp.Tool{
+		Name:        "bitbucket_decline_pr",
+		Description: "Decline a Bitbucket pull request.",
+		Annotations: destructive,
+	}, s.bitbucketDeclinePR)
+	mcp.AddTool(srv, &mcp.Tool{
+		Name:        "bitbucket_merge_pr",
+		Description: "Merge a Bitbucket pull request with optional strategy (squash/merge_commit/fast_forward) and auto-delete the source branch.",
+		Annotations: destructive,
+	}, s.bitbucketMergePR)
+	mcp.AddTool(srv, &mcp.Tool{
+		Name:        "bitbucket_create_pull_request",
+		Description: "Create a new Bitbucket pull request with title, source/destination branches, optional description, reviewers, and auto-delete of source branch on merge.",
+		Annotations: write,
+	}, s.bitbucketCreatePullRequest)
+	mcp.AddTool(srv, &mcp.Tool{
+		Name:        "bitbucket_create_branch",
+		Description: "Create a new Bitbucket branch from a commit hash or branch name.",
+		Annotations: write,
+	}, s.bitbucketCreateBranch)
 }
