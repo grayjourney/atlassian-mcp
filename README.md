@@ -1,8 +1,6 @@
 # atlassian-mcp
 
-
-
-https://github.com/user-attachments/assets/884cfc53-dc5e-478a-9e01-cf903fc24ce1
+<img width="960" height="540" alt="demo" src="https://github.com/user-attachments/assets/a6a31145-2772-4017-9dbf-2a99730fbce8" />
 
 
 
