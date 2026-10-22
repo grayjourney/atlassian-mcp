@@ -1,5 +1,11 @@
 # atlassian-mcp
 
+
+
+https://github.com/user-attachments/assets/884cfc53-dc5e-478a-9e01-cf903fc24ce1
+
+
+
 A small [MCP](https://modelcontextprotocol.io) server, written in Go, that gives
 Claude Code (or any MCP client) tools to work with **Jira**, **Confluence**, and
 **Bitbucket** (Cloud & Data Center). Inspired by the Python
